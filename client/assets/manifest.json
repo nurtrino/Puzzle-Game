@@ -1,0 +1,116 @@
+{
+  "environment": {
+    "active": "golden_gate_hills",
+    "options": {
+      "golden_gate_hills": {
+        "hdr": "env/golden_gate_hills_2k.hdr",
+        "background": "env/golden_gate_hills_8k.jpg",
+        "label": "Golden Gate Hills",
+        "notes": "Mid-afternoon summer sun (elevation ~43°, azimuth +36° right of image centre), scattered cumulus; green montane grassland and sandstone peaks (Golden Gate Highlands, South Africa); near ground is a flat pale sandstone slab with islands of tussock grass"
+      },
+      "drakensberg_solitary_mountain": {
+        "hdr": "env/drakensberg_solitary_mountain_2k.hdr",
+        "background": "env/drakensberg_solitary_mountain_8k.jpg",
+        "label": "Drakensberg Solitary Mountain",
+        "notes": "Clear dry-season sun (elevation ~34°, azimuth +36° right of image centre), cloudless sky; golden highland grass on a Drakensberg hilltop facing the escarpment (South Africa); near ground is short dry grass with small loose stones on a gently domed hilltop"
+      }
+    }
+  },
+  "textures": {
+    "floor": {
+      "map": "textures/floor/floor_diff.jpg",
+      "normalMap": "textures/floor/floor_nor.jpg",
+      "armMap": "textures/floor/floor_arm.jpg",
+      "metersPerRepeat": 3,
+      "source": "polyhaven:sandstone_blocks_08"
+    },
+    "wall": {
+      "map": "textures/wall/wall_diff.jpg",
+      "normalMap": "textures/wall/wall_nor.jpg",
+      "armMap": "textures/wall/wall_arm.jpg",
+      "metersPerRepeat": 2,
+      "source": "polyhaven:concrete_layers_02"
+    },
+    "plinth": {
+      "map": "textures/plinth/plinth_diff.jpg",
+      "normalMap": "textures/plinth/plinth_nor.jpg",
+      "armMap": "textures/plinth/plinth_arm.jpg",
+      "metersPerRepeat": 3,
+      "source": "polyhaven:sandstone_blocks_05"
+    },
+    "ground": {
+      "map": "textures/ground/ground_diff.jpg",
+      "normalMap": "textures/ground/ground_nor.jpg",
+      "armMap": "textures/ground/ground_arm.jpg",
+      "metersPerRepeat": 1.8,
+      "source": "polyhaven:rock_boulder_dry"
+    },
+    "ground2": {
+      "map": "textures/ground2/ground2_diff.jpg",
+      "normalMap": "textures/ground2/ground2_nor.jpg",
+      "armMap": "textures/ground2/ground2_arm.jpg",
+      "metersPerRepeat": 1,
+      "source": "polyhaven:grass_path_2"
+    }
+  },
+  "models": {
+    "props": [
+      {
+        "id": "namaqualand_boulder_03",
+        "file": "models/namaqualand_boulder_03/namaqualand_boulder_03_1k.gltf",
+        "category": "rock",
+        "approxHeightMeters": 1.47,
+        "triangles": 64826
+      },
+      {
+        "id": "namaqualand_boulder_05",
+        "file": "models/namaqualand_boulder_05/namaqualand_boulder_05_1k.gltf",
+        "category": "rock",
+        "approxHeightMeters": 0.54,
+        "triangles": 89618
+      },
+      {
+        "id": "namaqualand_boulders_01",
+        "file": "models/namaqualand_boulders_01/namaqualand_boulders_01_1k.gltf",
+        "category": "rock",
+        "approxHeightMeters": 0.25,
+        "triangles": 40850
+      },
+      {
+        "id": "grass_medium_01",
+        "file": "models/grass_medium_01/grass_medium_01_1k.gltf",
+        "category": "plant",
+        "approxHeightMeters": 0.34,
+        "triangles": 24730
+      },
+      {
+        "id": "grass_medium_02",
+        "file": "models/grass_medium_02/grass_medium_02_1k.gltf",
+        "category": "plant",
+        "approxHeightMeters": 0.41,
+        "triangles": 7842
+      },
+      {
+        "id": "shrub_03",
+        "file": "models/shrub_03/shrub_03_1k.gltf",
+        "category": "plant",
+        "approxHeightMeters": 0.4,
+        "triangles": 8287
+      },
+      {
+        "id": "flower_empodium",
+        "file": "models/flower_empodium/flower_empodium_1k.gltf",
+        "category": "plant",
+        "approxHeightMeters": 0.27,
+        "triangles": 3053
+      },
+      {
+        "id": "wild_rooibos_bush",
+        "file": "models/wild_rooibos_bush/wild_rooibos_bush_1k.gltf",
+        "category": "shrub",
+        "approxHeightMeters": 0.54,
+        "triangles": 27519
+      }
+    ]
+  }
+}
