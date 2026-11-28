@@ -110,9 +110,24 @@ export function solve(level, opts = {}) {
   const hSock = [];
   const hStance = [];
   const depth = [];
+  const noReach = !!opts.noReach; // analysis: forbid acting on a socket from a neighbouring tile
+  const noStand = !!opts.noStand; // analysis: forbid standing on plates
+  const graph = opts.graph ? { from: [], to: [], goals: [] } : null;
+  let curNode = -1;
   const push = (cfg, pos, par, k, s, stance) => {
     const key = cfg * POSN + pos;
-    if (index.has(key)) return;
+    const seen = index.get(key);
+    if (seen !== undefined) {
+      if (graph) {
+        graph.from.push(curNode);
+        graph.to.push(seen);
+      }
+      return;
+    }
+    if (graph && curNode >= 0) {
+      graph.from.push(curNode);
+      graph.to.push(nodeCfg.length);
+    }
     index.set(key, nodeCfg.length);
     nodeCfg.push(cfg);
     nodePos.push(pos);
@@ -149,6 +164,7 @@ export function solve(level, opts = {}) {
       break;
     }
     const cur = head++;
+    curNode = cur;
     const cfg = nodeCfg[cur];
     const pos = nodePos[cur];
     decode(cfg);
@@ -165,19 +181,20 @@ export function solve(level, opts = {}) {
       // free in a region
       if (comp[exitCell] === pos) {
         if (goal < 0) goal = cur;
+        if (graph) graph.goals.push(cur);
         if (!full) break;
         continue; // the court is over once the exit is reached
       }
       for (let s = 0; s < nSock; s++) {
         const sc = P.sockets[s].cell;
         if (comp[sc] !== pos) continue;
-        if (P.sockets[s].p) push(cfg, n + s, cur, 3, s, 0);
+        if (P.sockets[s].p && !noStand) push(cfg, n + s, cur, 3, s, 0);
         const it = sockItem[s];
         if (it < 0 && carried < 0) continue;
         // where can the player stand to do this? own cell, or a neighbour with a clear edge
         let ns = 0;
         stanceBuf[ns++] = sc;
-        for (let d = 0; d < 4; d++) {
+        for (let d = 0; d < 4 && !noReach; d++) {
           if (reach(mask, sc, d)) {
             const t = nb[sc * 4 + d];
             if (kind[t] === K_FLOOR) stanceBuf[ns++] = t;
@@ -232,6 +249,7 @@ export function solve(level, opts = {}) {
     unstable,
     length: goal >= 0 ? depth[goal] : -1,
     steps: null,
+    graph,
   };
   if (goal >= 0) {
     const steps = [];
