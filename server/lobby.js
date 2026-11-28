@@ -19,6 +19,7 @@ export const DEFAULTS = {
   graceMs: 750,
   maxPlayers: 16,
   maxPlayoffRounds: 4,
+  hostGraceMs: 20000, // a host who drops mid-match keeps the role this long (covers a page reload)
 };
 
 const cleanName = (s) =>
@@ -138,6 +139,17 @@ export class Lobby {
 
   dispose() {
     clearTimeout(this.timer);
+    clearTimeout(this.hostTimer);
+  }
+
+  /** Hand the host role to someone who is actually here. */
+  reassignHost() {
+    const host = this.players.get(this.hostId);
+    if (host && host.ws) return;
+    const next = [...this.players.values()].find((q) => q.ws);
+    if (next) this.hostId = next.id;
+    else if (this.phase === 'lobby') this.hostId = null;
+    this.broadcastState();
   }
 
   anyConnected() {
@@ -203,9 +215,9 @@ export class Lobby {
       this.players.delete(p.id);
     }
     if (this.hostId === p.id) {
-      const next = [...this.players.values()].find((q) => q.ws);
-      if (next) this.hostId = next.id;
-      else if (this.phase === 'lobby') this.hostId = null;
+      clearTimeout(this.hostTimer);
+      if (this.phase === 'lobby' || !p.token) this.reassignHost(); // left for good
+      else this.hostTimer = setTimeout(() => this.reassignHost(), this.opts.hostGraceMs);
     }
     if (this.phase === 'tutorial') this.maybeStartCountdown();
     this.broadcastState();

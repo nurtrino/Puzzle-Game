@@ -31,6 +31,9 @@ async function inject(page) {
     const { solve } = await import('/shared/solver.js');
     const G = window.__heliograph;
     window.__auto = { on: false, solved: 0, failed: null };
+    // remember every notification ever shown (they fade after a few seconds)
+    window.__toasts = [];
+    new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => window.__toasts.push(n.textContent)))).observe(document.getElementById('toasts'), { childList: true });
     G.play.testInput = (sim) => {
       const A = window.__auto;
       if (!A.on) return null;
@@ -95,7 +98,7 @@ await auto(a, true);
 await a.waitForFunction((n) => window.__heliograph.net.state.players.find((p) => p.name === 'Ada').solved >= n, target, { timeout: 240000 });
 await auto(a, false);
 log('A cleared', target);
-await b.waitForFunction(() => [...document.querySelectorAll('#toasts .toast')].some((t) => /Ada cleared station 1/.test(t.textContent)), null, { timeout: 5000 });
+await b.waitForFunction(() => window.__toasts.some((t) => /Ada cleared station 1/.test(t)), null, { timeout: 30000 });
 log('B was notified that A cleared a station');
 const replies = await a.evaluate(() => window.__heliograph.play.workerReplies || 0);
 if (!replies) throw new Error('dead-end detector never answered');

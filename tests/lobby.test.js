@@ -128,6 +128,36 @@ test('full match: lobby, tutorial gate, synced start, verified solves, tie, play
   clearInterval(mgr.sweeper);
 });
 
+test('a host who drops mid-match keeps the role if back within the grace period, loses it otherwise', async () => {
+  const mgr = new LobbyManager(vault, { countdownMs: 20, roundMsOverride: 5000, graceMs: 10, hostGraceMs: 60 });
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  mgr.attach(a);
+  mgr.attach(b);
+  a.say({ t: 'create', name: 'Host' });
+  b.say({ t: 'join', code: a.me.code, name: 'Guest' });
+  a.say({ t: 'begin' });
+  // quick reload: still host
+  a.close();
+  const a2 = new FakeSocket();
+  mgr.attach(a2);
+  a2.say({ t: 'resume', code: a.me.code, token: a.me.token });
+  await wait(100);
+  assert.equal(b.state.hostId, a.me.id);
+  // gone for longer than the grace: the guest takes over
+  a2.close();
+  await wait(100);
+  assert.equal(b.state.hostId, b.me.id);
+  // leaving on purpose hands over at once
+  const c = new FakeSocket();
+  mgr.attach(c);
+  c.say({ t: 'join', code: a.me.code, name: 'Third' });
+  b.say({ t: 'leave' });
+  assert.equal(c.state.hostId, c.me.id);
+  mgr.lobbies.forEach((l) => l.dispose());
+  clearInterval(mgr.sweeper);
+});
+
 test('late joiners are refused once the clock is running; unknown codes are reported', async () => {
   const mgr = new LobbyManager(vault, { countdownMs: 20, roundMsOverride: 200, graceMs: 10 });
   const a = new FakeSocket();
