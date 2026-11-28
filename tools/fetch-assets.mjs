@@ -378,7 +378,15 @@ async function main() {
     for (const [rel, source] of Object.entries(gltf.include ?? {})) {
       jobs.push({ rel: `models/${id}/${safeRelative(rel)}`, source });
     }
-    modelFiles.push({ id, category, file });
+    // Foliage needs a cut-out mask: the glTF's JPG colour texture has no alpha channel,
+    // so fetch Poly Haven's separate Alpha map when the asset has one.
+    let alphaMap;
+    const alpha = files.Alpha?.[models.resolution]?.jpg;
+    if (alpha && category !== 'rock') {
+      alphaMap = `models/${id}/textures/${id}_alpha_${models.resolution}.jpg`;
+      jobs.push({ rel: alphaMap, source: alpha });
+    }
+    modelFiles.push({ id, category, file, alphaMap });
   }
 
   // 3. Download what is missing.
@@ -398,9 +406,9 @@ async function main() {
   }
 
   // 4. manifest.json and CREDITS.md, rebuilt from CONFIG and the downloaded files.
-  for (const { id, category, file } of modelFiles) {
+  for (const { id, category, file, alphaMap } of modelFiles) {
     const { triangles, height } = await gltfStats(path.join(OUT, file));
-    manifest.models.props.push({ id, file, category, approxHeightMeters: Math.round(height * 100) / 100, triangles });
+    manifest.models.props.push({ id, file, category, approxHeightMeters: Math.round(height * 100) / 100, triangles, ...(alphaMap ? { alphaMap } : {}) });
   }
   await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 

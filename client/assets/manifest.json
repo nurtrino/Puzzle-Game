@@ -81,35 +81,40 @@
         "file": "models/grass_medium_01/grass_medium_01_1k.gltf",
         "category": "plant",
         "approxHeightMeters": 0.34,
-        "triangles": 24730
+        "triangles": 24730,
+        "alphaMap": "models/grass_medium_01/textures/grass_medium_01_alpha_1k.jpg"
       },
       {
         "id": "grass_medium_02",
         "file": "models/grass_medium_02/grass_medium_02_1k.gltf",
         "category": "plant",
         "approxHeightMeters": 0.41,
-        "triangles": 7842
+        "triangles": 7842,
+        "alphaMap": "models/grass_medium_02/textures/grass_medium_02_alpha_1k.jpg"
       },
       {
         "id": "shrub_03",
         "file": "models/shrub_03/shrub_03_1k.gltf",
         "category": "plant",
         "approxHeightMeters": 0.4,
-        "triangles": 8287
+        "triangles": 8287,
+        "alphaMap": "models/shrub_03/textures/shrub_03_alpha_1k.jpg"
       },
       {
         "id": "flower_empodium",
         "file": "models/flower_empodium/flower_empodium_1k.gltf",
         "category": "plant",
         "approxHeightMeters": 0.27,
-        "triangles": 3053
+        "triangles": 3053,
+        "alphaMap": "models/flower_empodium/textures/flower_empodium_alpha_1k.jpg"
       },
       {
         "id": "wild_rooibos_bush",
         "file": "models/wild_rooibos_bush/wild_rooibos_bush_1k.gltf",
         "category": "shrub",
         "approxHeightMeters": 0.54,
-        "triangles": 27519
+        "triangles": 27519,
+        "alphaMap": "models/wild_rooibos_bush/textures/wild_rooibos_bush_alpha_1k.jpg"
       }
     ]
   }

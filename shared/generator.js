@@ -701,6 +701,9 @@ function fitness(j, p) {
   f -= 1.5 * (L.items.length - m.itemsUsed); // every item should matter
   f -= 0.8 * (L.gates.length - m.gatesUsed);
   f += Math.min(m.undo, p.wantUndo ?? 0) * 0.8;
+  if (p.maxActions && m.actions > p.maxActions) f -= 2 * (m.actions - p.maxActions);
+  if (p.needBeam && !L.gates.some((g) => g.src.some(([t]) => t === 'r'))) f -= 3;
+  if (p.needPlate && !L.gates.some((g) => g.src.some(([t]) => t === 'p'))) f -= 3;
   return f;
 }
 
@@ -766,6 +769,8 @@ function acceptable(j, p) {
   else if (L.gates.length < 1) why = 'nogate';
   else if (p.minUndo && m.undo < p.minUndo) why = 'undo';
   else if (p.maxActions && m.actions > p.maxActions) why = 'long';
+  else if (p.needBeam && !L.gates.some((g) => g.src.some(([t]) => t === 'r'))) why = 'nobeam';
+  else if (p.needPlate && !L.gates.some((g) => g.src.some(([t]) => t === 'p'))) why = 'noplate';
   if (why && p.debug) p.debug.pruneFail[why] = (p.debug.pruneFail[why] || 0) + 1;
   return !why;
 }
@@ -892,17 +897,17 @@ export function params(cls, band) {
   };
   const C = [
     // 0: first steps — one idea, one or two objects
-    { sizes: [[4, 4], [5, 4], [5, 5]], rooms: [2, 2], gates: [1, 1], mirrors: [0, 1], blocks: [0, 1], plateShare: 0.5 },
+    { sizes: [[4, 4], [5, 4], [5, 5]], rooms: [2, 2], gates: [1, 1], mirrors: [0, 1], blocks: [0, 1], plateShare: 0.5, maxActions: 5 },
     // 1: two ideas chained
-    { sizes: [[5, 5], [6, 5]], rooms: [2, 3], gates: [1, 2], mirrors: [1, 1], blocks: [0, 1], extraSockets: [0, 2], maxSockets: 5, glass: 0.15, punch: 0.3, climb: 80, drafts: 80 },
+    { sizes: [[5, 5], [6, 5]], rooms: [2, 3], gates: [1, 2], mirrors: [1, 1], blocks: [0, 1], extraSockets: [0, 2], maxSockets: 5, glass: 0.15, punch: 0.3, climb: 80, drafts: 80, maxActions: 7 },
     // 2: three rooms, scarce objects
-    { sizes: [[6, 5], [6, 6]], rooms: [3, 3], gates: [2, 3], mirrors: [1, 2], blocks: [1, 1], extraSockets: [1, 2], maxSockets: 6, glass: 0.15, punch: 0.4, door: { gate: 1, veil: 0.25, open: 0.1 }, extraDoor: 0.3, turns: [0.15, 1, 0.3], maxEmitters: 2, colors: 2, climb: 160, drafts: 150, maxItems: 3 },
+    { sizes: [[6, 5], [6, 6]], rooms: [3, 3], gates: [2, 3], mirrors: [1, 2], blocks: [1, 1], extraSockets: [1, 2], maxSockets: 6, glass: 0.15, punch: 0.4, door: { gate: 1, veil: 0.25, open: 0.1 }, extraDoor: 0.3, turns: [0.15, 1, 0.3], maxEmitters: 2, colors: 2, climb: 160, drafts: 150, maxItems: 3, maxActions: 9, needBeam: true },
     // 3: veils, windows, order matters
-    { sizes: [[6, 6], [7, 6]], rooms: [3, 4], gates: [2, 4], mirrors: [1, 2], blocks: [1, 2], extraSockets: [1, 3], maxSockets: 7, glass: 0.2, punch: 0.45, door: { gate: 1, veil: 0.35, open: 0.1 }, extraDoor: 0.4, and: 0.15, turns: [0.15, 1, 0.4], maxEmitters: 2, colors: 2, climb: 300, drafts: 250, maxItems: 4, decoys: 1, wantUndo: 2 },
+    { sizes: [[6, 6], [7, 6]], rooms: [3, 4], gates: [2, 4], mirrors: [1, 2], blocks: [1, 2], extraSockets: [1, 3], maxSockets: 7, glass: 0.2, punch: 0.45, door: { gate: 1, veil: 0.35, open: 0.1 }, extraDoor: 0.4, and: 0.15, turns: [0.15, 1, 0.4], maxEmitters: 2, colors: 2, climb: 300, drafts: 250, maxItems: 4, decoys: 1, wantUndo: 2, maxActions: 11, needBeam: true, needPlate: true },
     // 4: long chains
-    { sizes: [[7, 6], [7, 7]], rooms: [4, 5], gates: [3, 5], mirrors: [1, 2], blocks: [1, 2], splits: [0, 1], extraSockets: [2, 3], maxSockets: 8, glass: 0.2, punch: 0.5, door: { gate: 1, veil: 0.35, open: 0.08 }, extraDoor: 0.5, and: 0.2, turns: [0.15, 1, 0.5], maxEmitters: 2, colors: 2, climb: 500, drafts: 400, maxItems: 4, decoys: 1, wantUndo: 3, maxStates: 30000 },
+    { sizes: [[7, 6], [7, 7]], rooms: [4, 5], gates: [3, 5], mirrors: [1, 2], blocks: [1, 2], splits: [0, 1], extraSockets: [2, 3], maxSockets: 8, glass: 0.2, punch: 0.5, door: { gate: 1, veil: 0.35, open: 0.08 }, extraDoor: 0.5, and: 0.2, turns: [0.15, 1, 0.5], maxEmitters: 2, colors: 2, climb: 500, drafts: 400, maxItems: 4, decoys: 1, wantUndo: 3, maxStates: 30000, maxActions: 13, needBeam: true, needPlate: true },
     // 5: summit
-    { sizes: [[7, 7], [8, 7]], rooms: [4, 6], gates: [4, 6], mirrors: [2, 2], blocks: [1, 2], splits: [0, 1], extraSockets: [2, 4], maxSockets: 9, glass: 0.22, punch: 0.5, door: { gate: 1, veil: 0.4, open: 0.06 }, extraDoor: 0.55, and: 0.25, turns: [0.1, 1, 0.6], maxEmitters: 3, colors: 3, climb: 600, drafts: 400, maxItems: 4, decoys: 2, wantUndo: 4, maxStates: 30000 },
+    { sizes: [[7, 7], [8, 7]], rooms: [4, 6], gates: [4, 6], mirrors: [2, 2], blocks: [1, 2], splits: [0, 1], extraSockets: [2, 4], maxSockets: 9, glass: 0.22, punch: 0.5, door: { gate: 1, veil: 0.4, open: 0.06 }, extraDoor: 0.55, and: 0.25, turns: [0.1, 1, 0.6], maxEmitters: 3, colors: 3, climb: 600, drafts: 400, maxItems: 4, decoys: 2, wantUndo: 4, maxStates: 30000, maxActions: 15, needBeam: true, needPlate: true },
   ];
   return { ...base, ...C[cls] };
 }

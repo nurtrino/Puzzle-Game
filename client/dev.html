@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Art preview page: renders a court without lobby or HUD. Use window.dev from the console. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script></head>
+<body><canvas id="view"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { Assets } from '/src/assets.js';
+import { Engine } from '/src/engine.js';
+import { Court } from '/src/court.js';
+import { Sim } from '/shared/sim.js';
+import { TUTORIAL } from '/shared/tutorial.js';
+const q = new URLSearchParams(location.search);
+const assets = new Assets();
+const engine = new Engine(document.getElementById('view'), assets, q.get('q') || 'high');
+engine.autoRes = false;
+await assets.load(engine.renderer, engine.qualityName);
+engine.setup();
+let sim = new Sim(TUTORIAL[Number(q.get('t') || 0)].level);
+let court = new Court(engine, sim.P);
+court.sync(sim, true);
+window.dev = { engine, get court() { return court; }, get sim() { return sim; }, THREE,
+  // swap in any level object (for art preview): dev.load(levelJson)
+  load(level) { court.dispose(); sim = new Sim(level); court = new Court(engine, sim.P); court.sync(sim, true); },
+  act(a) { sim._act(a); court.sync(sim, true); },
+  view(px, py, pz, tx, ty, tz) { engine.camera.position.set(px, py, pz); engine.camera.lookAt(tx, ty, tz); },
+  fp(x, z, yaw, pitch = 0) { sim.x = x; sim.z = z; sim.yaw = yaw; court.eye(sim, engine.camera.position); engine.camera.rotation.set(pitch, yaw, 0); },
+  frame(n = 3) { for (let i = 0; i < n; i++) { court.update(0.2, sim, 0); engine.render(16); } },
+};
+window.dev.view(15, 7, 16, 0, 0.6, 0);
+window.dev.frames = 0;
+const loop = () => { court.update(0.05, sim, window.dev.survey || 0); engine.render(16); window.dev.frames++; requestAnimationFrame(loop); };
+requestAnimationFrame(loop);
+window.devReady = true;
+</script></body></html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Heliograph</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230e1116'/%3E%3Ccircle cx='32' cy='32' r='11' fill='none' stroke='%23ffc56e' stroke-width='3'/%3E%3Cpath d='M32 6v12M32 46v12M6 32h12M46 32h12' stroke='%23ffc56e' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="view" tabindex="-1" aria-label="Game view"></canvas>
+    <div id="fade"></div>
+    <div id="ui"></div>
+    <div id="boot">
+      <div class="boot-mark"></div>
+      <div class="boot-name">HELIOGRAPH</div>
+      <div class="boot-bar"><i id="boot-fill"></i></div>
+      <div class="boot-note" id="boot-note">Preparing the terrace</div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
