@@ -9,6 +9,10 @@ page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') 
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.goto(`http://localhost:${process.env.PORT || 3000}/dev.html?${query}`);
 await page.waitForFunction('window.devReady === true', null, { timeout: 180000 });
+if (process.env.LEVEL) {
+  const { readFileSync } = await import('node:fs');
+  await page.evaluate((L) => window.dev.load(L), JSON.parse(readFileSync(process.env.LEVEL, 'utf8')));
+}
 let i = 0;
 for (const v of views) {
   await page.evaluate(v);

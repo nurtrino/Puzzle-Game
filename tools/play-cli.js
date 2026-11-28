@@ -39,7 +39,8 @@ Edges between tiles:
 Tiles:
   E>a   emitter: fires a beam (colour a, c or r) in the arrow direction. Solid.
   (a)   receiver for colour a; shown (*a when lit. Solid.
-  .3.   socket 3 (empty). Sockets are the ONLY places objects can be put down.
+  .3.   socket 3 (empty; shown -3- or |3| when a beam crosses it). Sockets are the ONLY places objects can be put down.
+        Objects never block your walking: you can step around them. A "Sockets:" line under the map lists what is where.
   _3_   socket 3 that is also a pressure plate: pressed while an object sits on it or you stand on it
   M/ M\\  mirror on a socket: turns a beam 90 degrees. "/" sends east<->north, west<->south. "\\" sends east<->south, west<->north. rotate flips it.
   S/ S\\  splitter: the beam goes straight on AND a copy is deflected like a mirror
@@ -53,9 +54,11 @@ What you can do:
   You may act on a socket from its own tile, or from an orthogonally adjacent tile when the edge between is
   open floor or an OPEN gate (so you can reach through an open doorway, but not through wall, glass, veil or a closed gate).
   Add "from x,y" to choose which tile you stand on when it matters, e.g.  take 2 from 4,1
-  stand N   step onto plate N and stay there. While you stand on it you can still take/place/rotate
-            on the plate's own socket and on sockets in adjacent tiles (same edge rule).
-  off       step off the plate (into the same tile).
+  stand N   step onto plate N and stay there (your weight presses it). While you stand on it you can
+            still take/place/rotate on the plate's own socket and on sockets in adjacent tiles (same
+            edge rule), but you cannot walk anywhere.
+  off       step off the plate. You stay in the same tile, and the plate is released unless an object
+            sits on it. Any walking command steps off automatically.
   exit      walk to the exit.
   reset     restart this court.
 `;
@@ -100,7 +103,7 @@ function show(S, ctx) {
   console.log(`You are at ${where}${st.onPlate >= 0 ? ` standing on plate ${st.onPlate}` : ''}, carrying ${carried}.`);
   console.log(
     'Gates: ' + (P.nGates ? [...ev.open].map((o, i) => `${String.fromCharCode(65 + i)}=${o ? 'open' : 'closed'}`).join(' ') : 'none') +
-      '   Actions used: ' + S.actions + (S.resets ? `   Resets: ${S.resets}` : ''),
+      '   Take/place/rotate actions used: ' + S.actions + (S.resets ? `   Resets: ${S.resets}` : ''),
   );
 }
 
@@ -248,7 +251,6 @@ switch (cmd) {
     if (ctx.st.onPlate !== s) {
       applyAction(ctx.P, ctx.st, ['on'], ctx.ev);
       S.log.push(['on']);
-      S.actions++;
       ctx.ev = evaluate(ctx.P, ctx.st);
     }
     break;
@@ -262,7 +264,10 @@ switch (cmd) {
     }
     break;
   case 'exit':
-    if (!walk(S, ctx, ctx.P.exitCell)) fail(S, 'There is no open route to the exit yet.');
+    if (!walk(S, ctx, ctx.P.exitCell)) {
+      const shut = [...ctx.ev.open].map((o, i) => (o ? null : String.fromCharCode(65 + i))).filter(Boolean);
+      fail(S, `There is no open route to the exit yet${ctx.st.carried >= 0 ? ' (remember: you cannot pass a veil while carrying something)' : ''}. Closed gates: ${shut.join(', ') || 'none'}.`);
+    }
     break;
   case 'reset':
     S.log = [];
@@ -275,7 +280,7 @@ switch (cmd) {
     S.done = true;
     S.gaveUp = true;
     save(S);
-    console.log(`GAVE UP station ${S.station}. Shortest solution was ${S.level.meta.act} object actions. You used ${S.actions + (S.actionsTotal || 0)} actions, ${S.failed} refused commands, ${S.resets} resets.`);
+    console.log(`GAVE UP station ${S.station}. The shortest solution uses ${S.level.meta.act} take/place/rotate actions. You used ${S.actions + (S.actionsTotal || 0)}, ${S.failed} refused commands, ${S.resets} resets.`);
     process.exit(0);
     break;
   default:
@@ -284,7 +289,7 @@ switch (cmd) {
 if (isSolved(ctx.P, ctx.st)) {
   S.done = true;
   save(S);
-  console.log(`\n★ SOLVED station ${S.station}. You used ${S.actions} actions on the final attempt (${S.actions + (S.actionsTotal || 0)} in total, ${S.failed} refused commands, ${S.resets} resets). The shortest solution uses ${S.level.meta.len} actions.`);
+  console.log(`\n★ SOLVED station ${S.station}. You used ${S.actions} take/place/rotate actions on the final attempt (${S.actions + (S.actionsTotal || 0)} in total, ${S.failed} refused commands, ${S.resets} resets). The shortest solution uses ${S.level.meta.act}.`);
   process.exit(0);
 }
 save(S);

@@ -695,7 +695,7 @@ input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.board-row .count {
+.board-row .tally {
   font-variant-numeric: tabular-nums;
   font-weight: 650;
 }

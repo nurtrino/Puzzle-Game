@@ -47,8 +47,8 @@ export class Engine {
     this.handRig = new THREE.Group();
     this.handScene.add(this.handRig);
     this.hand = new THREE.Group();
-    this.hand.position.set(0.36, -0.46, -0.95);
-    this.hand.scale.setScalar(0.4);
+    this.hand.position.set(0.52, -0.64, -1.0);
+    this.hand.scale.setScalar(0.33);
     this.handRig.add(this.hand);
     this.frameMs = 16;
     this.autoRes = true;

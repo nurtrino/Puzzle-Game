@@ -359,12 +359,18 @@ export function replay(level, log) {
     return { ok: false, reason: 'bad level' };
   }
   if (!Array.isArray(log) || log.length > 20000) return { ok: false, reason: 'bad log' };
-  const st = initialState(P);
-  let ev = evaluate(P, st);
-  for (let i = 0; i < log.length; i++) {
-    const a = log[i];
-    if (!Array.isArray(a) || !applyAction(P, st, a, ev)) return { ok: false, reason: `illegal action #${i}` };
-    ev = evaluate(P, st);
+  try {
+    const st = initialState(P);
+    let ev = evaluate(P, st);
+    for (let i = 0; i < log.length; i++) {
+      const a = log[i];
+      // strict shapes only: this is untrusted input from a browser
+      const okShape = Array.isArray(a) && typeof a[0] === 'string' && (a.length === 1 || (a.length === 2 && Number.isInteger(a[1])));
+      if (!okShape || !applyAction(P, st, a, ev)) return { ok: false, reason: `illegal action #${i}` };
+      ev = evaluate(P, st);
+    }
+    return isSolved(P, st) ? { ok: true } : { ok: false, reason: 'exit not reached' };
+  } catch {
+    return { ok: false, reason: 'malformed log' };
   }
-  return isSolved(P, st) ? { ok: true } : { ok: false, reason: 'exit not reached' };
 }

@@ -133,7 +133,9 @@ export function ascii(L, st = null, opts = {}) {
         const sk = P.sockAt[c];
         const it = ev.sockItem[sk];
         const base = P.sockets[sk].p ? '_' : '.';
-        if (it < 0) s = base + (sk < 10 ? sk : String.fromCharCode(87 + sk)) + base;
+        // an empty socket that a beam crosses still shows the beam on either side of its number
+        const side = b && !P.sockets[sk].p ? (b.cross ? '+' : b.h ? '-' : '|') : base;
+        if (it < 0) s = side + (sk < 10 ? sk : String.fromCharCode(87 + sk)) + side;
         else {
           const t = L.items[it].t;
           const body = t === T_BLOCK ? 'B' : (t === T_MIRROR ? 'M' : 'S') + (state.rot[it] ? '\\' : '/');

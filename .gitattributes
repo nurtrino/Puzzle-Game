@@ -1,0 +1,3 @@
+server/vault.bin binary
+*.hdr binary
+*.bin binary

@@ -58,6 +58,8 @@ export class Input {
     this.dragging = false;
     this.padPrev = [];
     this.resetHeld = 0;
+    this.turnX = 0;
+    this.turnY = 0;
     this.enabled = true; // false while typing in a field / a menu is up
     this.onLockChange = () => {};
     this._bind();
@@ -203,10 +205,14 @@ export class Input {
         out.mx += lx;
         out.my -= ly;
       }
-      if (rUsed) {
-        const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.8);
-        out.yaw -= curve(rx) * 3.0 * s.sensitivity * dt;
-        out.pitch -= curve(ry) * 1.9 * s.sensitivity * dt * (s.invertY ? -1 : 1);
+      // the stick sets a turn rate; ease toward it so starts and stops feel fluid, not twitchy
+      const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.8);
+      const ease = 1 - Math.exp(-dt / 0.055);
+      this.turnX += (curve(rx) - this.turnX) * ease;
+      this.turnY += (curve(ry) - this.turnY) * ease;
+      if (Math.abs(this.turnX) > 0.002 || Math.abs(this.turnY) > 0.002) {
+        out.yaw -= this.turnX * 3.0 * s.sensitivity * dt;
+        out.pitch -= this.turnY * 1.9 * s.sensitivity * dt * (s.invertY ? -1 : 1);
       }
       if (edge(0) || edge(5) || edge(7)) {
         out.interact = true;

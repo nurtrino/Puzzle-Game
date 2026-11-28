@@ -1,7 +1,7 @@
 {
   "name": "heliograph",
   "version": "1.0.0",
-  "description": "Heliograph — a first-person light-and-logic puzzle climb for tournament play",
+  "description": "Heliograph \u2014 a first-person light-and-logic puzzle climb for tournament play",
   "type": "module",
   "private": true,
   "scripts": {
@@ -9,10 +9,12 @@
     "dev": "node --watch server/index.js",
     "forge": "node tools/forge.js",
     "test": "node --test tests/*.test.js",
-    "verify": "node tools/verify-vault.js",
-    "assets": "node tools/fetch-assets.mjs"
+    "assets": "node tools/fetch-assets.mjs",
+    "e2e": "node tools/e2e.mjs"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "three": "^0.180.0",
     "ws": "^8.18.0",

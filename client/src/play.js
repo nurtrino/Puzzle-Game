@@ -88,6 +88,7 @@ export class Play {
   }
 
   _onWorker(msg) {
+    this.workerReplies = (this.workerReplies || 0) + 1;
     if (msg.id !== this._ask || msg.key !== this.levelKey) return;
     this.stuck = msg.stuck;
   }
@@ -240,7 +241,7 @@ export class Play {
     // --- survey: rise above the court, forward stays "up" on screen
     if (this.survey > 0) {
       const s = smooth(this.survey);
-      const H = Math.max(court.W, court.D) * 0.8 + 7.5;
+      const H = Math.hypot(court.W, court.D) * 0.86 + 1.5; // the whole court fills the view at any heading
       const fxw = -sy;
       const fzw = -cy;
       const sp = v.b.set(-fxw * H * 0.36, FLOOR_Y + H, -fzw * H * 0.36);
@@ -257,9 +258,9 @@ export class Play {
     this.viewBlend = clamp(this.viewBlend + Math.sign(want - this.viewBlend) * dt * rate, 0, 1);
     if (this.viewBlend < 1) {
       this.orbitAngle += dt * 0.055;
-      const R = Math.max(court.W, court.D) * 0.5 + 5.2;
-      const op = v.b.set(Math.cos(this.orbitAngle) * R, FLOOR_Y + 2.7, Math.sin(this.orbitAngle) * R);
-      v.m.lookAt(op, v.c.set(0, FLOOR_Y + 1.25, 0), THREE.Object3D.DEFAULT_UP);
+      const R = Math.max(court.W, court.D) * 0.5 + 5.5;
+      const op = v.b.set(Math.cos(this.orbitAngle) * R, FLOOR_Y + 2.15, Math.sin(this.orbitAngle) * R);
+      v.m.lookAt(op, v.c.set(0, FLOOR_Y + 1.6, 0), THREE.Object3D.DEFAULT_UP);
       const oq = v.q2.setFromRotationMatrix(v.m);
       const b = smooth(this.viewBlend);
       cam.position.lerpVectors(op, fp, b);

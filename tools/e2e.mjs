@@ -20,6 +20,11 @@ async function open(name) {
   page.on('console', (m) => { const t = m.text(); if (m.type() === 'error' && !t.includes('GPU stall')) { errors.push(`${name}: ${t}`); console.log(`[${name} console.error]`, t.slice(0, 300)); } });
   page.on('pageerror', (e) => { errors.push(`${name}: ${e.message}`); console.log(`[${name} pageerror]`, e.message, (e.stack || '').split('\n').slice(1, 3).join(' | ')); });
   await page.goto(`http://localhost:${port}/?q=low`);
+  await inject(page);
+  return page;
+}
+
+async function inject(page) {
   await page.waitForSelector('#boot.gone', { timeout: 240000 });
   await page.evaluate(async () => {
     const { Bot } = await import('/shared/bot.js');
@@ -35,7 +40,6 @@ async function open(name) {
       return inp;
     };
   });
-  return page;
 }
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.jpg`, type: 'jpeg', quality: 85 }); };
 const phase = (page) => page.evaluate(() => window.__heliograph.net.state?.phase);
@@ -85,20 +89,31 @@ log('playing');
 await a.waitForFunction(() => window.__heliograph.play.active, null, { timeout: 15000 });
 await a.waitForTimeout(1200);
 await shot(a, '07-station-1');
-// A climbs with the autopilot; B solves exactly one station then stops
+// A clears a station first: B must be told. Then B clears one too, so they end level.
+const target = Number(process.env.E2E_A_SOLVES || 1);
+await auto(a, true);
+await a.waitForFunction((n) => window.__heliograph.net.state.players.find((p) => p.name === 'Ada').solved >= n, target, { timeout: 240000 });
+await auto(a, false);
+log('A cleared', target);
+await b.waitForFunction(() => [...document.querySelectorAll('#toasts .toast')].some((t) => /Ada cleared station 1/.test(t.textContent)), null, { timeout: 5000 });
+log('B was notified that A cleared a station');
+const replies = await a.evaluate(() => window.__heliograph.play.workerReplies || 0);
+if (!replies) throw new Error('dead-end detector never answered');
+log('dead-end detector answered', replies, 'times');
+// a reload mid-match must put A back in the same seat, on the next station, with the clock running
+await a.reload();
+await inject(a);
+await a.waitForFunction(() => { const G = window.__heliograph; return G.net.state?.phase === 'playing' && G.app.court?.kind === 'main' && G.app.court.i === 1 && G.play.active; }, null, { timeout: 60000 });
+log('A reloaded the page and resumed on station 2');
+await shot(b, '08-b-notified');
 await auto(b, true);
 await b.waitForFunction(() => window.__heliograph.net.state.players.find((p) => p.name === 'Grace').solved >= 1, null, { timeout: 120000 });
 await auto(b, false);
 log('B cleared 1');
-await b.waitForTimeout(800);
-await shot(b, '08-b-hud');
-const target = Number(process.env.E2E_A_SOLVES || 1);
-await a.waitForFunction((n) => window.__heliograph.net.state.players.find((p) => p.name === 'Ada').solved >= n, target, { timeout: 240000 });
-await auto(a, false);
-log('A cleared', target);
-await shot(a, '09-a-hud');
-const toasts = await b.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent));
-log('B toasts:', JSON.stringify(toasts));
+await b.waitForTimeout(600);
+await shot(b, '09-b-hud');
+const tally = await b.evaluate(() => [...document.querySelectorAll('#h-board .board-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+log('B scoreboard:', JSON.stringify(tally));
 
 // time runs out. With equal counts this must go to a playoff.
 await a.waitForFunction(() => ['playoff', 'results'].includes(window.__heliograph.net.state.phase), null, { timeout: 180000 });

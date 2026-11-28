@@ -33,6 +33,7 @@ function materials(engine) {
     dark: new THREE.MeshStandardMaterial({ color: 0x3b3027, metalness: 1, roughness: 0.48 }),
     brass: new THREE.MeshStandardMaterial({ color: 0xd9b56a, metalness: 1, roughness: 0.24 }),
     joint: new THREE.MeshStandardMaterial({ color: 0x4a4036, metalness: 0.6, roughness: 0.6 }),
+    cap: new THREE.MeshStandardMaterial({ color: 0x2b2927, metalness: 0.15, roughness: 0.5 }),
     water: new THREE.MeshStandardMaterial({ color: 0x0a1418, metalness: 0, roughness: 0.035, envMapIntensity: 1.4 }),
     mirror: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.012, envMapIntensity: 1.2, side: THREE.DoubleSide }),
     glass: q.physicalGlass
@@ -319,7 +320,7 @@ export class Court {
       root.add(im);
     });
     if (walls.length) {
-      const cap = shadow(new THREE.InstancedMesh(geo('wallcap', () => new THREE.BoxGeometry(CELL, 0.035, 0.32)), mats.dark, walls.length));
+      const cap = shadow(new THREE.InstancedMesh(geo('wallcap', () => new THREE.BoxGeometry(CELL, 0.035, 0.32)), mats.cap, walls.length));
       walls.forEach(([cx, cz, alongX], i) => cap.setMatrixAt(i, m4.compose(new THREE.Vector3(cx, WALL_H + 0.0175, cz), alongX ? q : qy, one)));
       root.add(cap);
     }
@@ -408,6 +409,12 @@ export class Court {
     const trim = shadow(new THREE.Mesh(geo('gtrim', () => new THREE.BoxGeometry(CELL - 0.36, 0.05, 0.16)), mats.brass));
     trim.position.y = (WALL_H - 0.04) / 2;
     leaf.add(panel, trim);
+    // fine brass inlays give the leaf scale and catch the light
+    for (const y of [-0.46, 0.44]) {
+      const inlay = new THREE.Mesh(geo('ginlay', () => new THREE.BoxGeometry(CELL - 0.6, 0.012, 0.136)), mats.brass);
+      inlay.position.y = y;
+      leaf.add(inlay);
+    }
     const glyphs = [];
     const pips = [];
     for (const side of [1, -1]) {
@@ -488,6 +495,12 @@ export class Court {
       const ring = shadow(new THREE.Mesh(geo('ering', () => new THREE.TorusGeometry(0.2, 0.018, 10, 36).rotateY(Math.PI / 2)), mats.brass));
       ring.position.x = 0.1;
       head.add(ball, barrel, lens, ring);
+      // colour is doubled by a count (1, 2 or 3 bands) so it does not rely on hue alone
+      for (let k = 0; k <= e.c; k++) {
+        const tick = new THREE.Mesh(geo('etick', () => new THREE.TorusGeometry(0.105, 0.012, 8, 28).rotateY(Math.PI / 2)), lensMat);
+        tick.position.x = 0.2 + k * 0.07;
+        head.add(tick);
+      }
       g.add(head);
       root.add(g);
       this.emitters.push({ lensMat });
@@ -509,8 +522,13 @@ export class Court {
       }
       // a coloured band on the column tells you which light it wants, even when dark
       const bandMat = this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(col, 0.85) }));
-      const band = new THREE.Mesh(geo('rband', () => new THREE.CylinderGeometry(0.095, 0.095, 0.05, 20)), bandMat);
+      const band = new THREE.Mesh(geo('rband', () => new THREE.CylinderGeometry(0.095, 0.095, 0.035, 20)), bandMat);
       band.position.y = BEAM_Y - 0.3;
+      for (let k = 1; k <= r.c; k++) {
+        const extra = band.clone();
+        extra.position.y = BEAM_Y - 0.3 - k * 0.07;
+        g.add(extra);
+      }
       const halo = new THREE.Sprite(this.ownMat(new THREE.SpriteMaterial({ map: mats.glow, color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })));
       halo.position.y = BEAM_Y;
       halo.scale.setScalar(1.5);

@@ -97,6 +97,12 @@ async function swapCourt(level, opts, { withFade = true, view = 'first' } = {}) 
   }
   play.load(level, opts);
   play.setView(view, withFade || view === 'first');
+  // compile any new shaders while the screen is covered, so the first step into a court never hitches
+  try {
+    await Promise.race([Promise.all([engine.renderer.compileAsync(engine.scene, engine.camera), engine.renderer.compileAsync(engine.handScene, engine.camera)]), wait(1500)]);
+  } catch {
+    /* compile on first draw instead */
+  }
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   fade.classList.remove('on');
   app.swapping = false;
@@ -335,7 +341,8 @@ function frame(now) {
   const dtMs = Math.min(100, now - last);
   last = now;
   const menu = ui.menuActive;
-  input.enabled = !menu;
+  // the game only owns mouse and keyboard while you are actually in a court
+  input.enabled = !menu && play.active && play.view === 'first';
   const inp = input.poll(dtMs / 1000);
   if (menu || ui.wait.classList.contains('show')) {
     if (inp.nav) ui.nav(inp.nav);
@@ -388,7 +395,12 @@ function frame(now) {
     }
   }
   const playing = play.active && play.view === 'first';
-  ui.lockHint(playing && input.device === 'kbm' && !input.locked && !ui.menuActive);
+  // while playing, no stray button may hold keyboard focus (Space and Enter are game keys)
+  if (playing && !menu) {
+    const f = document.activeElement;
+    if (f && f !== document.body && f !== canvas) f.blur();
+  }
+  ui.lockHint(playing && input.device === 'kbm' && !input.locked && !ui.menuActive && play.survey < 0.05);
   play.frame(dtMs, menu || ui.paused ? null : inp);
   engine.render(dtMs);
 }

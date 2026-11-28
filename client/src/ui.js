@@ -196,8 +196,7 @@ export class UI {
     skip.addEventListener('pointerdown', () => holdStep(performance.now()));
     skip.addEventListener('pointerup', holdStop);
     skip.addEventListener('pointerleave', holdStop);
-    skip.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && !e.repeat && holdStep(performance.now()));
-    skip.addEventListener('keyup', holdStop);
+    skip.tabIndex = -1; // pointer-only: Space and Enter are game keys while training
 
     // countdown
     this.count = el(`
@@ -380,7 +379,7 @@ export class UI {
           <div class="rank">${r.rank}</div>
           <div class="who">${esc(r.name)}<small>${[r.note, r.tied ? 'level' : '', r.unverified ? 'unverified solve' : ''].filter(Boolean).map(esc).join(' · ')}</small></div>
           <div class="time">${r.last ? clock(r.last) : ''}</div>
-          <div class="score">${r.solved}<small>stations</small></div>
+          <div class="score">${r.solved}<small>${r.solved === 1 ? 'station' : 'stations'}</small></div>
         </div>`,
       )
       .join('');
@@ -450,7 +449,7 @@ export class UI {
       shown
         .map((p) => {
           const bumped = prev[p.id] !== undefined && Number(prev[p.id]) !== p.solved;
-          return `<div class="board-row ${p.id === meId ? 'me' : ''} ${p.online ? '' : 'off'} ${bumped ? 'bump' : ''}"><span class="pos">${sorted.indexOf(p) + 1}</span><span class="name">${esc(p.name)}</span><span class="count">${p.solved}</span></div>`;
+          return `<div class="board-row ${p.id === meId ? 'me' : ''} ${p.online ? '' : 'off'} ${bumped ? 'bump' : ''}"><span class="pos">${sorted.indexOf(p) + 1}</span><span class="name">${esc(p.name)}</span><span class="tally">${p.solved}</span></div>`;
         })
         .join('');
   }

@@ -100,7 +100,11 @@ export class LobbyManager {
         }
         return;
       }
-      lobby.handle(player, m);
+      try {
+        lobby.handle(player, m);
+      } catch (e) {
+        console.error('lobby error', e); // one bad message must never take the match down
+      }
       if (m.t === 'leave') {
         lobby = null;
         player = null;
