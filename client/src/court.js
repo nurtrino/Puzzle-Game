@@ -1,51 +1,27 @@
-// Heliograph — court builder.
-// Turns a level (pure data) into the 3D court and keeps it in step with the sim:
-// gates sink, plates depress, receivers glow, beams are redrawn, objects glide
-// between sockets and the player's hand.
+// The Pauli Exclusion Principle — court builder.
+// Turns a court (pure data) into architecture and keeps it in step with the sim.
 //
-// Art direction: a contemporary stone terrace. Board-formed concrete walls with
-// bronze caps, still dark pools holding brass instruments, glass balustrades.
-// Every mesh here is procedural; to substitute modelled assets, replace the
-// make* functions below (each returns a Group with its origin on the floor).
+// The architecture is built to be watertight: walls run exactly from pier to pier,
+// piers fill every junction, the coping sits flush on top, instrument beds fill
+// their tile edge to edge. Nothing overlaps another face, nothing overhangs, and
+// there are no slivers between parts. Walls and piers are one merged mesh with
+// continuous texture, so a wall reads as one piece of stone.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CELL, E_OPEN, E_WALL, E_GLASS, E_VEIL, E_GATE, T_MIRROR, T_BLOCK } from '/shared/logic.js';
-import { BEAM_COLORS, worldBox } from './assets.js';
+import { BEAM_COLORS } from './assets.js';
 import { FLOOR_Y } from './engine.js';
+import { createMaterials, boxUV, turned } from './materials.js';
+import { WALL_H, COPING, WALL_T, BEAM_Y, BED_H, makeMirror, makeSplitter, makeBlock, makeEmitter, makeReceiver, makeGate, makeGlass, makeVeil, makeSocket, makePlate } from './props.js';
 
-export const WALL_H = 1.25;
-export const BEAM_Y = 0.98;
-const BED_H = 0.44;
+export { WALL_H, BEAM_Y };
 const HDR = (color, k) => new THREE.Color(color).multiplyScalar(k);
+const HALF = WALL_T / 2;
+const AO_MARGIN = 0.6; // metres of floor shading baked beyond the outer wall line
+const AO_RES = 24; // pixels per metre in the baked floor shading
 
-// ───────────────────────────────────────────── shared materials & textures
-let M = null;
-function materials(engine) {
-  if (M) return M;
-  const a = engine.assets;
-  const q = engine.q;
-  M = {
-    wall: a.material('wall', { fallback: 0x9a958c, normalScale: 0.9, color: 0xf2efe8 }),
-    floor: a.material('floor', { fallback: 0xcbbfa8, normalScale: 0.8 }),
-    plinth: a.material('plinth', { fallback: 0xb7aa92 }),
-    basalt: a.material('plinth', { fallback: 0x3c3a37, color: 0x57504a, normalScale: 1.2 }),
-    bronze: new THREE.MeshStandardMaterial({ color: 0x9a7444, metalness: 1, roughness: 0.36 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x3b3027, metalness: 1, roughness: 0.48 }),
-    brass: new THREE.MeshStandardMaterial({ color: 0xd9b56a, metalness: 1, roughness: 0.24 }),
-    joint: new THREE.MeshStandardMaterial({ color: 0x4a4036, metalness: 0.6, roughness: 0.6 }),
-    cap: new THREE.MeshStandardMaterial({ color: 0x2b2927, metalness: 0.15, roughness: 0.5 }),
-    water: new THREE.MeshStandardMaterial({ color: 0x0a1418, metalness: 0, roughness: 0.035, envMapIntensity: 1.4 }),
-    mirror: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.012, envMapIntensity: 1.2, side: THREE.DoubleSide }),
-    glass: q.physicalGlass
-      ? new THREE.MeshPhysicalMaterial({ color: 0xe6f4f0, metalness: 0, roughness: 0.03, transmission: 1, thickness: 0.05, ior: 1.5, envMapIntensity: 1.3, transparent: true, opacity: 1 })
-      : new THREE.MeshStandardMaterial({ color: 0xd4ebe6, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.2, envMapIntensity: 2.2, depthWrite: false }),
-    prism: new THREE.MeshStandardMaterial({ color: 0xcfeee8, metalness: 0.1, roughness: 0.02, transparent: true, opacity: 0.38, envMapIntensity: 2.4, depthWrite: false }),
-  };
-  M.glyphs = Array.from({ length: 8 }, (_, i) => glyphTexture(i));
-  M.glow = glowTexture();
-  return M;
-}
-
+// ───────────────────────────────────────────── signs and glow
 function glyphTexture(i) {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
@@ -130,227 +106,150 @@ function glowTexture() {
   return t;
 }
 
-// geometry cache (shared by every court)
-const G = {};
-const geo = (key, make) => G[key] || (G[key] = make());
-
-function shadow(o, cast = true, receive = true) {
-  o.castShadow = cast;
-  o.receiveShadow = receive;
-  return o;
+function library(engine) {
+  if (engine.mats) return engine.mats;
+  const M = createMaterials(engine);
+  M.glyphs = Array.from({ length: 8 }, (_, i) => glyphTexture(i));
+  M.glow = glowTexture();
+  // walls carry a little baked shade where they meet the floor
+  M.wallShaded = M.wall.clone();
+  M.wallShaded.vertexColors = true;
+  M.wallShaded.userData = M.wall.userData;
+  const plane = new THREE.PlaneGeometry(1, 1);
+  M.glyphPlane = (glyph, size, flat) => {
+    const mat = new THREE.MeshBasicMaterial({ map: M.glyphs[glyph % 8], transparent: true, depthWrite: false, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const m = new THREE.Mesh(plane, mat);
+    m.scale.setScalar(size);
+    if (flat) m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 2;
+    return m;
+  };
+  engine.mats = M;
+  return M;
 }
 
-function glyphPlane(mats, glyph, size, flat) {
-  const mat = new THREE.MeshBasicMaterial({ map: mats.glyphs[glyph % 8], transparent: true, depthWrite: false, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const m = new THREE.Mesh(geo('plane', () => new THREE.PlaneGeometry(1, 1)), mat);
-  m.scale.setScalar(size);
-  if (flat) m.rotation.x = -Math.PI / 2;
-  m.renderOrder = 2;
-  return m;
-}
-
-// ───────────────────────────────────────────── objects the player carries
-export function makeMirror(mats) {
-  const g = new THREE.Group();
-  const base = shadow(new THREE.Mesh(geo('ibase', () => new THREE.CylinderGeometry(0.3, 0.34, 0.07, 40)), mats.bronze));
-  base.position.y = 0.035;
-  const stem = shadow(new THREE.Mesh(geo('istem', () => new THREE.CylinderGeometry(0.035, 0.045, 0.56, 16)), mats.bronze));
-  stem.position.y = 0.35;
-  const collar = shadow(new THREE.Mesh(geo('icollar', () => new THREE.CylinderGeometry(0.07, 0.07, 0.05, 20)), mats.brass));
-  collar.position.y = 0.62;
-  const pivot = new THREE.Group();
-  pivot.position.y = BEAM_Y;
-  const frame = shadow(new THREE.Mesh(geo('mframe', () => new THREE.BoxGeometry(0.78, 0.7, 0.05)), mats.bronze));
-  const face = new THREE.Mesh(geo('mface', () => new THREE.PlaneGeometry(0.68, 0.6)), mats.mirror);
-  face.position.z = 0.027;
-  const back = new THREE.Mesh(geo('mface', () => new THREE.PlaneGeometry(0.68, 0.6)), mats.mirror);
-  back.position.z = -0.027;
-  back.rotation.y = Math.PI;
-  pivot.add(frame, face, back);
-  g.add(base, stem, collar, pivot);
-  g.userData.pivot = pivot;
+const G = new Map();
+const geo = (key, make) => {
+  let g = G.get(key);
+  if (!g) G.set(key, (g = make()));
   return g;
-}
-
-export function makeSplitter(mats) {
-  const g = new THREE.Group();
-  const base = shadow(new THREE.Mesh(geo('ibase', () => new THREE.CylinderGeometry(0.3, 0.34, 0.07, 40)), mats.bronze));
-  base.position.y = 0.035;
-  const stem = shadow(new THREE.Mesh(geo('istem', () => new THREE.CylinderGeometry(0.035, 0.045, 0.56, 16)), mats.bronze));
-  stem.position.y = 0.35;
-  const pivot = new THREE.Group();
-  pivot.position.y = BEAM_Y;
-  // a glass cube standing on its edge, with a half-silvered diagonal
-  const cube = new THREE.Mesh(geo('scube', () => new THREE.BoxGeometry(0.5, 0.56, 0.5)), mats.prism);
-  cube.rotation.y = Math.PI / 4;
-  cube.renderOrder = 3;
-  const edges = new THREE.LineSegments(geo('sedges', () => new THREE.EdgesGeometry(new THREE.BoxGeometry(0.5, 0.56, 0.5))), new THREE.LineBasicMaterial({ color: 0xe8d2a0 }));
-  edges.rotation.y = Math.PI / 4;
-  const diag = new THREE.Mesh(
-    geo('sdiag', () => new THREE.PlaneGeometry(0.7, 0.56)),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.02, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
-  );
-  const top = shadow(new THREE.Mesh(geo('scap', () => new THREE.CylinderGeometry(0.1, 0.1, 0.03, 20)), mats.brass));
-  top.position.y = 0.3;
-  const bottom = top.clone();
-  bottom.position.y = -0.3;
-  pivot.add(cube, edges, diag, top, bottom);
-  // an invisible caster so the glass still grounds itself with a soft shadow
-  const caster = new THREE.Mesh(geo('scaster', () => new THREE.BoxGeometry(0.3, 0.5, 0.3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-  caster.castShadow = true;
-  pivot.add(caster);
-  g.add(base, stem, pivot);
-  g.userData.pivot = pivot;
-  return g;
-}
-
-export function makeBlock(mats) {
-  const g = new THREE.Group();
-  const body = shadow(new THREE.Mesh(geo('block', () => worldBox(0.74, 1.14, 0.74, 1.6)), mats.basalt));
-  body.position.y = 0.6;
-  const foot = shadow(new THREE.Mesh(geo('bfoot', () => new THREE.BoxGeometry(0.8, 0.06, 0.8)), mats.bronze));
-  foot.position.y = 0.03;
-  const band = shadow(new THREE.Mesh(geo('bband', () => new THREE.BoxGeometry(0.77, 0.05, 0.77)), mats.brass));
-  band.position.y = 0.92;
-  const cap = shadow(new THREE.Mesh(geo('bcap', () => new THREE.BoxGeometry(0.78, 0.035, 0.78)), mats.bronze));
-  cap.position.y = 1.185;
-  g.add(body, foot, band, cap);
-  return g;
-}
+};
 
 // ───────────────────────────────────────────── the court
 export class Court {
   constructor(engine, P) {
     this.engine = engine;
     this.P = P;
-    const mats = (this.mats = materials(engine));
+    const M = (this.mats = library(engine));
     const L = P.level;
     const { w, h } = L;
     this.W = w * CELL;
     this.D = h * CELL;
     this.offX = -this.W / 2;
     this.offZ = -this.D / 2;
-    this.own = []; // per-court geometries/materials to dispose
+    this.own = []; // per-court geometries, materials and render targets to free
     const root = (this.root = new THREE.Group());
     root.position.set(this.offX, FLOOR_Y, this.offZ);
     this.time = 0;
 
-    this._terrace(mats);
-    this._edges(mats);
-    this._devices(mats);
-    this._sockets(mats);
-    this._items(mats);
-    this._beacon();
+    this._structure(M);
+    this._terrace(M);
+    this._devices(M);
+    this._sockets(M);
+    this._items(M);
+    this._beacon(M);
     this._beams();
     this._marker();
     engine.scene.add(root);
-    engine.clearFootprint(this.W / 2 + 0.6, this.D / 2 + 0.6);
+    engine.clearFootprint(this.W / 2 + 1.1, this.D / 2 + 1.1);
   }
 
-  ownGeo(g) {
-    this.own.push(g);
-    return g;
+  keep(o) {
+    this.own.push(o);
+    return o;
   }
 
-  ownMat(m) {
-    this.own.push(m);
-    return m;
-  }
-
-  // ---- floor
-  _terrace(mats) {
-    const { W, D, root } = this;
-    const mprF = mats.floor.userData.metersPerRepeat;
-    const top = shadow(new THREE.Mesh(this.ownGeo(worldBox(W + 1.1, 0.16, D + 1.1, mprF)), mats.floor), false, true);
-    top.position.set(W / 2, -0.08, D / 2);
-    const base = shadow(new THREE.Mesh(this.ownGeo(worldBox(W + 0.8, FLOOR_Y, D + 0.8, mats.plinth.userData.metersPerRepeat)), mats.plinth));
-    base.position.set(W / 2, -FLOOR_Y / 2 - 0.02, D / 2);
-    root.add(top, base);
-    // fine bronze joints mark the tile grid
-    const L = this.P.level;
-    for (let x = 1; x < L.w; x++) {
-      const m = new THREE.Mesh(this.ownGeo(new THREE.BoxGeometry(0.028, 0.004, D)), mats.joint);
-      m.position.set(x * CELL, 0.002, D / 2);
-      m.receiveShadow = true;
-      root.add(m);
-    }
-    for (let z = 1; z < L.h; z++) {
-      const m = new THREE.Mesh(this.ownGeo(new THREE.BoxGeometry(W, 0.004, 0.028)), mats.joint);
-      m.position.set(W / 2, 0.002, z * CELL);
-      m.receiveShadow = true;
-      root.add(m);
-    }
-  }
-
-  // ---- walls, glass, veils, gates
-  _edges(mats) {
+  // ---- walls, piers, coping, panes, veils, gates
+  _structure(M) {
     const { P, root } = this;
     const L = P.level;
     const { w, h } = L;
-    const walls = [];
-    const posts = new Set();
-    this.gates = P.gates.map(() => null);
-    this.veils = [];
-    const mprW = mats.wall.userData.metersPerRepeat;
-
+    const piers = new Set();
+    const segs = []; // [kind, cx, cz, alongX]
     const visit = (kind, cx, cz, alongX, vx0, vz0, vx1, vz1) => {
       if (kind === E_OPEN) return;
-      posts.add(vx0 + ',' + vz0);
-      posts.add(vx1 + ',' + vz1);
-      if (kind === E_WALL) walls.push([cx, cz, alongX]);
-      else if (kind === E_GLASS) root.add(this._glass(mats, cx, cz, alongX));
-      else if (kind === E_VEIL) root.add(this._veil(cx, cz, alongX));
-      else root.add(this._gate(mats, kind - E_GATE, cx, cz, alongX));
+      piers.add(vx0 + ',' + vz0);
+      piers.add(vx1 + ',' + vz1);
+      segs.push([kind, cx, cz, alongX]);
     };
     for (let y = 0; y < h; y++) for (let x = 0; x <= w; x++) visit(L.ev[y * (w + 1) + x], x * CELL, (y + 0.5) * CELL, false, x, y, x, y + 1);
     for (let y = 0; y <= h; y++) for (let x = 0; x < w; x++) visit(L.eh[y * w + x], (x + 0.5) * CELL, y * CELL, true, x, y, x + 1, y);
+    this.segs = segs;
+    this.piers = [...piers].map((s) => s.split(',').map(Number));
 
-    // walls: three UV-shifted variants so the concrete pattern does not visibly repeat
-    const m4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-    const one = new THREE.Vector3(1, 1, 1);
-    const groups = [[], [], []];
-    walls.forEach((wl, i) => groups[(i * 7 + (wl[2] ? 1 : 0)) % 3].push(wl));
-    groups.forEach((list, k) => {
-      if (!list.length) return;
-      const g = geo('wall' + k, () => worldBox(CELL, WALL_H, 0.26, mprW, k * 0.31));
-      const im = shadow(new THREE.InstancedMesh(g, mats.wall, list.length));
-      list.forEach(([cx, cz, alongX], i) => im.setMatrixAt(i, m4.compose(new THREE.Vector3(cx, WALL_H / 2, cz), alongX ? q : qy, one)));
-      root.add(im);
-    });
-    if (walls.length) {
-      const cap = shadow(new THREE.InstancedMesh(geo('wallcap', () => new THREE.BoxGeometry(CELL, 0.035, 0.32)), mats.cap, walls.length));
-      walls.forEach(([cx, cz, alongX], i) => cap.setMatrixAt(i, m4.compose(new THREE.Vector3(cx, WALL_H + 0.0175, cz), alongX ? q : qy, one)));
-      root.add(cap);
+    const stone = [];
+    const cope = [];
+    const bodyTop = WALL_H - COPING;
+    const block = (x0, x1, z0, z1) => {
+      // two courses so the bottom edge can carry baked shade; then the coping, same footprint
+      for (const [y0, y1, list] of [
+        [0, 0.24, stone],
+        [0.24, bodyTop, stone],
+        [bodyTop, WALL_H, cope],
+      ]) {
+        const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+        g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        list.push(g);
+      }
+    };
+    for (const [vx, vz] of this.piers) block(vx * CELL - HALF, vx * CELL + HALF, vz * CELL - HALF, vz * CELL + HALF);
+    this.gates = P.gates.map(() => null);
+    this.veils = [];
+    for (const [kind, cx, cz, alongX] of segs) {
+      if (kind === E_WALL) {
+        // exactly from pier face to pier face: no overlap, no gap
+        if (alongX) block(cx - CELL / 2 + HALF, cx + CELL / 2 - HALF, cz - HALF, cz + HALF);
+        else block(cx - HALF, cx + HALF, cz - CELL / 2 + HALF, cz + CELL / 2 - HALF);
+        continue;
+      }
+      let part;
+      if (kind === E_GLASS) part = makeGlass(M);
+      else if (kind === E_VEIL) part = makeVeil(M, this._veilMaterial());
+      else {
+        const gi = kind - E_GATE;
+        const gate = makeGate(M, M.glyphPlane, gi, P.gates[gi].src.length);
+        gate.glyphMats.forEach((m) => this.keep(m));
+        gate.pipMats.forEach((list) => list.forEach((m) => this.keep(m)));
+        this.keep(gate.lineMat);
+        this.gates[gi] = { ...gate, open: 0, target: 0 };
+        part = gate.group;
+      }
+      part.position.set(cx, 0, cz);
+      if (!alongX) part.rotation.y = Math.PI / 2;
+      root.add(part);
     }
-    const plist = [...posts].map((s) => s.split(',').map(Number));
-    const post = shadow(new THREE.InstancedMesh(geo('post', () => worldBox(0.36, WALL_H + 0.08, 0.36, mprW, 0.17)), mats.wall, plist.length));
-    const pcap = shadow(new THREE.InstancedMesh(geo('postcap', () => new THREE.BoxGeometry(0.43, 0.045, 0.43)), mats.bronze, plist.length));
-    plist.forEach(([vx, vz], i) => {
-      post.setMatrixAt(i, m4.compose(new THREE.Vector3(vx * CELL, (WALL_H + 0.08) / 2, vz * CELL), q, one));
-      pcap.setMatrixAt(i, m4.compose(new THREE.Vector3(vx * CELL, WALL_H + 0.1, vz * CELL), q, one));
-    });
-    root.add(post, pcap);
+    const body = this.keep(mergeGeometries(stone));
+    boxUV(body, M.wall.userData.metersPerRepeat);
+    const pos = body.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const shade = pos.getY(i) < 0.01 ? 0.58 : 1;
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = shade;
+    }
+    body.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const walls = new THREE.Mesh(body, M.wallShaded);
+    walls.castShadow = walls.receiveShadow = true;
+    const top = this.keep(mergeGeometries(cope));
+    boxUV(top, 1.3);
+    const coping = new THREE.Mesh(top, M.basalt);
+    coping.castShadow = coping.receiveShadow = true;
+    root.add(walls, coping);
+    for (const g of stone) g.dispose();
+    for (const g of cope) g.dispose();
   }
 
-  _glass(mats, cx, cz, alongX) {
-    const g = new THREE.Group();
-    g.position.set(cx, 0, cz);
-    if (!alongX) g.rotation.y = Math.PI / 2;
-    const kerb = shadow(new THREE.Mesh(geo('kerb', () => worldBox(CELL, 0.16, 0.22, mats.wall.userData.metersPerRepeat, 0.5)), mats.wall));
-    kerb.position.y = 0.08;
-    const pane = new THREE.Mesh(geo('pane', () => new THREE.BoxGeometry(CELL - 0.34, WALL_H - 0.2, 0.028)), mats.glass);
-    pane.position.y = 0.16 + (WALL_H - 0.2) / 2;
-    pane.renderOrder = 4;
-    const rail = shadow(new THREE.Mesh(geo('rail', () => new THREE.BoxGeometry(CELL, 0.045, 0.09)), mats.bronze));
-    rail.position.y = WALL_H - 0.02;
-    g.add(kerb, pane, rail);
-    return g;
-  }
-
-  _veil(cx, cz, alongX) {
-    const mat = this.ownMat(
+  _veilMaterial() {
+    const mat = this.keep(
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -375,7 +274,7 @@ export class Court {
               float flow = fract(vUv.y * (0.7 + hash(id) * 0.8) + uTime * speed + hash(id * 1.7));
               strands += smoothstep(0.5, 0.05, f) * smoothstep(0.0, 0.25, flow) * smoothstep(1.0, 0.55, flow) * (0.35 + 0.65 * hash(id + 3.0));
             }
-            float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x);
+            float edge = smoothstep(0.0, 0.03, vUv.x) * smoothstep(1.0, 0.97, vUv.x);
             float fall = smoothstep(1.02, 0.2, vUv.y) * 0.75 + 0.25;
             vec3 calm = vec3(0.45, 0.9, 1.0);
             vec3 barred = vec3(1.0, 0.5, 0.35);
@@ -385,254 +284,215 @@ export class Court {
           }`,
       }),
     );
-    const m = new THREE.Mesh(geo('veil', () => new THREE.PlaneGeometry(CELL - 0.36, WALL_H + 0.25)), mat);
-    m.position.set(cx, (WALL_H + 0.25) / 2, cz);
-    if (!alongX) m.rotation.y = Math.PI / 2;
-    m.renderOrder = 6;
     this.veils.push(mat);
-    const g = new THREE.Group();
-    g.add(m);
-    const sill = new THREE.Mesh(geo('sill', () => new THREE.BoxGeometry(CELL - 0.36, 0.012, 0.12)), this.mats.brass);
-    sill.position.set(cx, 0.006, cz);
-    if (!alongX) sill.rotation.y = Math.PI / 2;
-    g.add(sill);
-    return g;
+    return mat;
   }
 
-  _gate(mats, gi, cx, cz, alongX) {
-    const gate = this.P.gates[gi];
-    const g = new THREE.Group();
-    g.position.set(cx, 0, cz);
-    if (!alongX) g.rotation.y = Math.PI / 2;
-    const leaf = new THREE.Group();
-    const panel = shadow(new THREE.Mesh(geo('gpanel', () => new THREE.BoxGeometry(CELL - 0.36, WALL_H - 0.04, 0.13)), mats.dark));
-    const trim = shadow(new THREE.Mesh(geo('gtrim', () => new THREE.BoxGeometry(CELL - 0.36, 0.05, 0.16)), mats.brass));
-    trim.position.y = (WALL_H - 0.04) / 2;
-    leaf.add(panel, trim);
-    // fine brass inlays give the leaf scale and catch the light
-    for (const y of [-0.46, 0.44]) {
-      const inlay = new THREE.Mesh(geo('ginlay', () => new THREE.BoxGeometry(CELL - 0.6, 0.012, 0.136)), mats.brass);
-      inlay.position.y = y;
-      leaf.add(inlay);
-    }
-    const glyphs = [];
-    const pips = [];
-    for (const side of [1, -1]) {
-      const gl = glyphPlane(mats, gi, 0.56, false);
-      gl.position.set(0, 0.06, side * 0.0665);
-      if (side < 0) gl.rotation.y = Math.PI;
-      leaf.add(gl);
-      glyphs.push(gl.material);
-      if (gate.src.length > 1) {
-        gate.src.forEach((_, k) => {
-          const pip = new THREE.Mesh(geo('pip', () => new THREE.CircleGeometry(0.045, 20)), new THREE.MeshBasicMaterial({ color: 0x554433 }));
-          pip.position.set((k - (gate.src.length - 1) / 2) * 0.16 * side, -0.36, side * 0.0665);
-          if (side < 0) pip.rotation.y = Math.PI;
-          leaf.add(pip);
-          (pips[k] ||= []).push(pip.material);
-        });
+  // ---- the terrace: a stepped stone platform, its floor shaded where walls and beds meet it
+  _terrace(M) {
+    const { W, D, root, P } = this;
+    const L = P.level;
+    // baked floor shading
+    const cw = Math.round((W + AO_MARGIN * 2) * AO_RES);
+    const ch = Math.round((D + AO_MARGIN * 2) * AO_RES);
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, cw, ch);
+    const px = (m) => (m + AO_MARGIN) * AO_RES;
+    g.lineCap = 'square';
+    const soft = (draw, strength) => {
+      for (const [width, alpha] of [
+        [1.5, 0.05],
+        [1.0, 0.07],
+        [0.66, 0.1],
+        [0.42, 0.14],
+        [WALL_T, 0.2],
+      ]) {
+        g.lineWidth = width * AO_RES;
+        g.strokeStyle = `rgba(0,0,0,${alpha * strength})`;
+        draw();
       }
+    };
+    for (const [kind, cx, cz, alongX] of this.segs) {
+      if (kind === E_VEIL) continue;
+      const strength = kind === E_WALL ? 1 : kind === E_GLASS ? 0.45 : 0.6;
+      const hl = CELL / 2;
+      soft(() => {
+        g.beginPath();
+        g.moveTo(px(alongX ? cx - hl : cx), px(alongX ? cz : cz - hl));
+        g.lineTo(px(alongX ? cx + hl : cx), px(alongX ? cz : cz + hl));
+        g.stroke();
+      }, strength);
     }
-    leaf.position.y = (WALL_H - 0.04) / 2;
-    g.add(leaf);
-    // threshold: a slot the leaf sinks into, lit when the way is open
-    const slot = new THREE.Mesh(geo('gslot', () => new THREE.BoxGeometry(CELL - 0.34, 0.008, 0.2)), mats.dark);
-    slot.position.y = 0.004;
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0x332a20 });
-    for (const side of [1, -1]) {
-      const line = new THREE.Mesh(geo('gline', () => new THREE.BoxGeometry(CELL - 0.4, 0.01, 0.03)), lineMat);
-      line.position.set(0, 0.006, side * 0.13);
-      g.add(line);
-      const fl = glyphPlane(mats, gi, 0.46, true);
-      fl.position.set(0, 0.012, side * 0.62);
-      if (side < 0) fl.rotation.z = Math.PI;
-      g.add(fl);
-      glyphs.push(fl.material);
+    for (const o of [...L.emitters, ...L.receivers]) {
+      soft(() => g.strokeRect(px(o.x * CELL + 0.1), px(o.y * CELL + 0.1), (CELL - 0.2) * AO_RES, (CELL - 0.2) * AO_RES), 0.9);
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      g.fillRect(px(o.x * CELL), px(o.y * CELL), CELL * AO_RES, CELL * AO_RES);
     }
-    g.add(slot);
-    this.gates[gi] = { leaf, glyphs, pips, lineMat, open: 0, target: 0 };
-    return g;
+    const ao = this.keep(new THREE.CanvasTexture(cv));
+    ao.flipY = false;
+    ao.minFilter = THREE.LinearFilter;
+    ao.generateMipmaps = false;
+
+    const floorMat = this.keep(M.floor.clone());
+    floorMat.userData = M.floor.userData;
+    const uniforms = {
+      tPepAO: { value: ao },
+      uPepOrigin: { value: new THREE.Vector2(this.offX, this.offZ) },
+      uPepSize: { value: new THREE.Vector2(W, D) },
+    };
+    floorMat.customProgramCacheKey = () => 'pep-floor';
+    floorMat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, uniforms);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPepXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPepXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vPepXZ;\nuniform sampler2D tPepAO; uniform vec2 uPepOrigin; uniform vec2 uPepSize;')
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+           {
+             vec2 lp = vPepXZ - uPepOrigin;
+             vec2 q = (lp + ${AO_MARGIN.toFixed(2)}) / (uPepSize + ${(AO_MARGIN * 2).toFixed(2)});
+             float inAO = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+             float shade = mix(1.0, texture2D(tPepAO, q).r, inAO);
+             // fine joints on the tile grid, cut into the paving
+             vec2 inside = step(vec2(0.0), lp) * step(lp, uPepSize);
+             vec2 gd = abs(fract(lp / ${CELL.toFixed(1)} + 0.5) - 0.5) * ${CELL.toFixed(1)};
+             float joint = (1.0 - smoothstep(0.007, 0.014, min(gd.x, gd.y))) * inside.x * inside.y;
+             diffuseColor.rgb *= mix(0.5, 1.0, shade) * mix(1.0, 0.4, joint);
+           }`,
+        );
+    };
+    const mprF = M.floor.userData.metersPerRepeat;
+    const top = new THREE.Mesh(this.keep(boxUV(new THREE.BoxGeometry(W + 1.0, 0.2, D + 1.0), mprF)), floorMat);
+    top.position.set(W / 2, -0.1, D / 2);
+    top.receiveShadow = true;
+    top.castShadow = true;
+    // a lower, wider step: the platform spreads as it meets the ground
+    const step = new THREE.Mesh(this.keep(boxUV(new THREE.BoxGeometry(W + 1.8, FLOOR_Y - 0.2, D + 1.8), M.plinth.userData.metersPerRepeat)), M.plinth);
+    step.position.set(W / 2, -0.2 - (FLOOR_Y - 0.2) / 2, D / 2);
+    step.receiveShadow = step.castShadow = true;
+    root.add(top, step);
   }
 
-  // ---- emitters and receivers stand in still pools
-  _bed(mats, x, y) {
-    const g = new THREE.Group();
-    g.position.set((x + 0.5) * CELL, 0, (y + 0.5) * CELL);
-    const curb = shadow(new THREE.Mesh(geo('bed', () => worldBox(CELL - 0.3, BED_H, CELL - 0.3, 3, 0.2)), mats.plinth));
-    curb.position.y = BED_H / 2;
-    const water = new THREE.Mesh(geo('water', () => new THREE.PlaneGeometry(CELL - 0.62, CELL - 0.62)), mats.water);
-    water.rotation.x = -Math.PI / 2;
-    water.position.y = BED_H + 0.003;
-    water.receiveShadow = true;
-    const column = shadow(new THREE.Mesh(geo('column', () => new THREE.CylinderGeometry(0.07, 0.1, BEAM_Y - BED_H - 0.1, 20)), mats.bronze));
-    column.position.y = BED_H + (BEAM_Y - BED_H - 0.1) / 2;
-    const foot = shadow(new THREE.Mesh(geo('cfoot', () => new THREE.CylinderGeometry(0.2, 0.24, 0.05, 28)), mats.bronze));
-    foot.position.y = BED_H + 0.025;
-    g.add(curb, water, column, foot);
-    return g;
-  }
-
-  _devices(mats) {
+  // ---- emitters and receivers
+  _devices(M) {
     const { P, root } = this;
     this.receivers = [];
-    this.emitters = [];
-    // which gate does each source drive?
     this.gateOfReceiver = new Map();
     this.gateOfPlate = new Map();
     P.gates.forEach((gt, gi) => gt.src.forEach(([t, i]) => (t === 'r' ? this.gateOfReceiver : this.gateOfPlate).set(i, gi)));
-
     P.emitters.forEach((e) => {
-      const g = this._bed(mats, e.x, e.y);
-      const head = new THREE.Group();
-      head.position.y = BEAM_Y;
-      head.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][e.d];
-      const ball = shadow(new THREE.Mesh(geo('ehead', () => new THREE.SphereGeometry(0.17, 28, 20)), mats.bronze));
-      const barrel = shadow(new THREE.Mesh(geo('ebarrel', () => new THREE.CylinderGeometry(0.085, 0.11, 0.42, 24).rotateZ(-Math.PI / 2)), mats.brass));
-      barrel.position.x = 0.24;
-      const lensMat = this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(BEAM_COLORS[e.c], 4.5) }));
-      const lens = new THREE.Mesh(geo('elens', () => new THREE.CircleGeometry(0.075, 24).rotateY(Math.PI / 2)), lensMat);
-      lens.position.x = 0.452;
-      const ring = shadow(new THREE.Mesh(geo('ering', () => new THREE.TorusGeometry(0.2, 0.018, 10, 36).rotateY(Math.PI / 2)), mats.brass));
-      ring.position.x = 0.1;
-      head.add(ball, barrel, lens, ring);
-      // colour is doubled by a count (1, 2 or 3 bands) so it does not rely on hue alone
-      for (let k = 0; k <= e.c; k++) {
-        const tick = new THREE.Mesh(geo('etick', () => new THREE.TorusGeometry(0.105, 0.012, 8, 28).rotateY(Math.PI / 2)), lensMat);
-        tick.position.x = 0.2 + k * 0.07;
-        head.add(tick);
-      }
-      g.add(head);
-      root.add(g);
-      this.emitters.push({ lensMat });
+      const em = makeEmitter(M, BEAM_COLORS[e.c], e.c, [0, -Math.PI / 2, Math.PI, Math.PI / 2][e.d]);
+      em.group.position.set((e.x + 0.5) * CELL, 0, (e.y + 0.5) * CELL);
+      this.keep(em.lensMat);
+      this.keep(em.bandMat);
+      root.add(em.group);
     });
-
     P.receivers.forEach((r, i) => {
-      const g = this._bed(mats, r.x, r.y);
-      const col = BEAM_COLORS[r.c];
-      const orbMat = this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(col, 0.16) }));
-      const orb = new THREE.Mesh(geo('orb', () => new THREE.SphereGeometry(0.135, 28, 20)), orbMat);
-      orb.position.y = BEAM_Y;
-      const cageMat = mats.bronze;
-      for (let k = 0; k < 3; k++) {
-        const hoop = shadow(new THREE.Mesh(geo('hoop', () => new THREE.TorusGeometry(0.2, 0.016, 10, 40)), cageMat));
-        hoop.position.y = BEAM_Y;
-        if (k === 1) hoop.rotation.y = Math.PI / 2;
-        if (k === 2) hoop.rotation.x = Math.PI / 2;
-        g.add(hoop);
-      }
-      // a coloured band on the column tells you which light it wants, even when dark
-      const bandMat = this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(col, 0.85) }));
-      const band = new THREE.Mesh(geo('rband', () => new THREE.CylinderGeometry(0.095, 0.095, 0.035, 20)), bandMat);
-      band.position.y = BEAM_Y - 0.3;
-      for (let k = 1; k <= r.c; k++) {
-        const extra = band.clone();
-        extra.position.y = BEAM_Y - 0.3 - k * 0.07;
-        g.add(extra);
-      }
-      const halo = new THREE.Sprite(this.ownMat(new THREE.SpriteMaterial({ map: mats.glow, color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })));
-      halo.position.y = BEAM_Y;
-      halo.scale.setScalar(1.5);
-      g.add(orb, band, halo);
+      const rc = makeReceiver(M, BEAM_COLORS[r.c], r.c, M.glow);
+      rc.group.position.set((r.x + 0.5) * CELL, 0, (r.y + 0.5) * CELL);
+      this.keep(rc.orbMat);
+      this.keep(rc.bandMat);
+      this.keep(rc.halo.material);
       const glyphs = [];
       const gi = this.gateOfReceiver.get(i);
       if (gi !== undefined) {
-        for (const [dx, dz, rot] of [
-          [0.72, 0.72, 0],
-          [-0.72, -0.72, Math.PI],
-        ]) {
-          const gl = glyphPlane(mats, gi, 0.5, true);
-          gl.position.set(dx, BED_H + 0.01, dz);
-          gl.rotation.z = rot;
-          g.add(gl);
+        // the sign of the gate it opens, set into the coping on all four sides
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          const gl = M.glyphPlane(gi, 0.2, true);
+          gl.position.set(Math.sin(a) * (CELL / 2 - 0.15), BED_H + 0.002, Math.cos(a) * (CELL / 2 - 0.15));
+          gl.rotation.z = a;
+          rc.group.add(gl);
           glyphs.push(gl.material);
+          this.keep(gl.material);
         }
       }
-      root.add(g);
-      this.receivers.push({ orbMat, halo, glyphs, color: col, glow: 0, target: 0 });
+      root.add(rc.group);
+      this.receivers.push({ orbMat: rc.orbMat, halo: rc.halo, glyphs, color: BEAM_COLORS[r.c], glow: 0, target: 0 });
     });
   }
 
   // ---- sockets and plates
-  _sockets(mats) {
+  _sockets(M) {
     const { P, root } = this;
     this.sockets = P.sockets.map((s, i) => {
       const g = new THREE.Group();
       g.position.set((s.x + 0.5) * CELL, 0, (s.y + 0.5) * CELL);
-      const out = { group: g, plate: null, glyphs: [], press: 0, target: 0, rimMat: null };
-      let top = 0.004;
+      const out = { group: g, disc: null, glyphs: [], press: 0, target: 0, rimMat: null, top: 0 };
       if (s.p) {
-        const plate = new THREE.Group();
-        const disc = shadow(new THREE.Mesh(geo('pdisc', () => new THREE.CylinderGeometry(0.85, 0.88, 0.07, 56)), mats.dark), false, true);
-        disc.position.y = 0.035;
-        const rimMat = this.ownMat(new THREE.MeshBasicMaterial({ color: 0x4a3b28 }));
-        const rim = new THREE.Mesh(geo('prim', () => new THREE.RingGeometry(0.78, 0.83, 64).rotateX(-Math.PI / 2)), rimMat);
-        rim.position.y = 0.072;
-        plate.add(disc, rim);
-        const gi = this.gateOfPlate.get(i);
-        if (gi !== undefined) {
-          for (const [dz, rot] of [
-            [0.58, 0],
-            [-0.58, Math.PI],
-          ]) {
-            const gl = glyphPlane(mats, gi, 0.3, true);
-            gl.position.set(0, 0.074, dz);
-            gl.rotation.z = rot;
-            plate.add(gl);
-            out.glyphs.push(gl.material);
-          }
-        }
-        const seat = new THREE.Mesh(geo('pseat', () => new THREE.RingGeometry(0.93, 0.97, 64).rotateX(-Math.PI / 2)), mats.joint);
-        seat.position.y = 0.003;
-        g.add(plate, seat);
-        out.plate = plate;
-        out.rimMat = rimMat;
-        top = 0.074;
-      }
-      const ring = new THREE.Mesh(geo('sring', () => new THREE.RingGeometry(0.39, 0.46, 56).rotateX(-Math.PI / 2)), mats.brass);
-      ring.position.y = top;
-      ring.receiveShadow = true;
-      const dot = new THREE.Mesh(geo('sdot', () => new THREE.CircleGeometry(0.05, 20).rotateX(-Math.PI / 2)), mats.brass);
-      dot.position.y = top;
-      (out.plate || g).add(ring, dot);
-      out.top = top;
+        const pl = makePlate(M, M.glyphPlane, this.gateOfPlate.get(i));
+        g.add(pl.fixed, pl.disc);
+        out.disc = pl.disc;
+        out.rimMat = this.keep(pl.rimMat);
+        out.glyphs = pl.glyphMats;
+        pl.glyphMats.forEach((m) => this.keep(m));
+        out.top = 0.05;
+      } else g.add(makeSocket(M));
       root.add(g);
       return out;
     });
-    // one highlight ring that hops to whichever socket is targeted
     const hl = new THREE.Mesh(
       geo('hl', () => new THREE.RingGeometry(0.5, 0.6, 64).rotateX(-Math.PI / 2)),
-      this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(0xffd9a0, 1.8), transparent: true, opacity: 0, depthWrite: false })),
+      this.keep(new THREE.MeshBasicMaterial({ color: HDR(0xffd9a0, 1.8), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 })),
     );
     hl.renderOrder = 3;
     root.add(hl);
     this.highlight = { mesh: hl, socket: -1, alpha: 0 };
   }
 
+  /** Height at which an object rests on socket s right now (plates sink a little under weight). */
+  restY(s) {
+    const sk = this.sockets[s];
+    return sk.disc ? sk.top + sk.disc.position.y : 0;
+  }
+
   // ---- carried objects
-  _items(mats) {
+  _items(M) {
     const { P } = this;
     this.items = P.level.items.map((it) => {
-      const group = it.t === T_MIRROR ? makeMirror(mats) : it.t === T_BLOCK ? makeBlock(mats) : makeSplitter(mats);
+      const group = it.t === T_MIRROR ? makeMirror(M, this.engine) : it.t === T_BLOCK ? makeBlock(M) : makeSplitter(M);
       const s = P.sockets[it.s];
-      group.position.set((s.x + 0.5) * CELL, this.sockets[it.s].top, (s.y + 0.5) * CELL);
+      group.position.set((s.x + 0.5) * CELL, this.restY(it.s), (s.y + 0.5) * CELL);
       const yaw = it.t === T_BLOCK ? 0 : it.r ? -Math.PI / 4 : Math.PI / 4;
       if (group.userData.pivot) group.userData.pivot.rotation.y = yaw;
+      const contact = group.children.find((c) => c.userData.contact) || null;
+      if (contact) this.keep(contact.material);
+      (group.userData.disposables || []).forEach((d) => this.keep(d));
       this.root.add(group);
-      return { group, type: it.t, where: it.s, yaw, yawTarget: yaw, tween: null, spin: 0 };
+      return { group, type: it.t, where: it.s, yaw, yawTarget: yaw, tween: null, contact };
     });
   }
 
-  _beacon() {
+  _beacon(M) {
     const { P, root } = this;
     const L = P.level;
     const g = new THREE.Group();
     g.position.set((L.exit.x + 0.5) * CELL, 0, (L.exit.y + 0.5) * CELL);
     const gold = 0xffd28a;
-    const pad = new THREE.Mesh(geo('xpad', () => new THREE.RingGeometry(0.86, 0.97, 72).rotateX(-Math.PI / 2)), this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(gold, 2.4) })));
-    pad.position.y = 0.006;
-    const inner = new THREE.Mesh(geo('xin', () => new THREE.RingGeometry(0.5, 0.53, 64).rotateX(-Math.PI / 2)), this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(gold, 1.3) })));
-    inner.position.y = 0.006;
-    const shaftMat = this.ownMat(
+    const inlay = new THREE.Mesh(
+      geo('xInlay', () =>
+        turned([
+          [0.84, 0.0],
+          [0.84, 0.006],
+          [0.85, 0.01],
+          [0.99, 0.01],
+          [1.0, 0.006],
+          [1.0, 0.0],
+        ], 96),
+      ),
+      M.brass,
+    );
+    inlay.receiveShadow = true;
+    const pad = new THREE.Mesh(geo('xpad', () => new THREE.RingGeometry(0.9, 0.94, 96).rotateX(-Math.PI / 2)), this.keep(new THREE.MeshBasicMaterial({ color: HDR(gold, 2.6) })));
+    pad.position.y = 0.0108;
+    const inner = new THREE.Mesh(geo('xin', () => new THREE.RingGeometry(0.5, 0.52, 72).rotateX(-Math.PI / 2)), this.keep(new THREE.MeshBasicMaterial({ color: HDR(gold, 1.2), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })));
+    inner.position.y = 0.004;
+    const shaftMat = this.keep(
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -665,14 +525,15 @@ export class Court {
     shaft.renderOrder = 7;
     const rings = [];
     for (let k = 0; k < 2; k++) {
-      const r = new THREE.Mesh(geo('xring' + k, () => new THREE.TorusGeometry(0.42 + k * 0.16, 0.012, 8, 64)), this.mats.brass);
+      const r = new THREE.Mesh(geo('xring' + k, () => new THREE.TorusGeometry(0.42 + k * 0.16, 0.012, 10, 72)), M.brass);
       r.position.y = 1.25 + k * 0.1;
+      r.castShadow = true;
       g.add(r);
       rings.push(r);
     }
     const light = new THREE.PointLight(gold, 5, 7, 1.6);
     light.position.y = 1.2;
-    g.add(pad, inner, shaft, light);
+    g.add(inlay, pad, inner, shaft, light);
     root.add(g);
     this.beacon = { shaftMat, rings, group: g };
   }
@@ -683,15 +544,14 @@ export class Court {
     this.beamPool = [];
     this.flarePool = [];
     this.beamFade = 1;
-    this.beamVersion = -1;
   }
 
   _beamMesh(i) {
     while (this.beamPool.length <= i) {
-      const core = new THREE.Mesh(geo('bcore', () => new THREE.CylinderGeometry(0.017, 0.017, 1, 8, 1, true)), this.ownMat(new THREE.MeshBasicMaterial({ color: 0xffffff })));
+      const core = new THREE.Mesh(geo('bcore', () => new THREE.CylinderGeometry(0.014, 0.014, 1, 10, 1, true)), this.keep(new THREE.MeshBasicMaterial({ color: 0xffffff })));
       const halo = new THREE.Mesh(
-        geo('bhalo', () => new THREE.CylinderGeometry(0.042, 0.042, 1, 12, 1, true)),
-        this.ownMat(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })),
+        geo('bhalo', () => new THREE.CylinderGeometry(0.038, 0.038, 1, 14, 1, true)),
+        this.keep(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })),
       );
       halo.renderOrder = 5;
       const g = new THREE.Group();
@@ -704,7 +564,7 @@ export class Court {
 
   _flare(i) {
     while (this.flarePool.length <= i) {
-      const s = new THREE.Sprite(this.ownMat(new THREE.SpriteMaterial({ map: this.mats.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+      const s = new THREE.Sprite(this.keep(new THREE.SpriteMaterial({ map: this.mats.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
       s.renderOrder = 8;
       this.beamGroup.add(s);
       this.flarePool.push(s);
@@ -714,6 +574,7 @@ export class Court {
 
   _drawBeams(beams) {
     let nf = 0;
+    const white = new THREE.Color(3.2, 3.2, 3.2);
     beams.forEach((b, i) => {
       const [x0, y0, x1, y1, c, end] = b;
       const m = this._beamMesh(i);
@@ -722,19 +583,20 @@ export class Court {
       const bx = x1 * CELL;
       const bz = y1 * CELL;
       const len = Math.max(0.001, Math.hypot(bx - ax, bz - az));
+      const alongZ = Math.abs(bz - az) > Math.abs(bx - ax);
       m.g.visible = true;
       m.g.position.set((ax + bx) / 2, BEAM_Y, (az + bz) / 2);
-      m.g.rotation.set(Math.abs(bz - az) > Math.abs(bx - ax) ? Math.PI / 2 : 0, 0, Math.abs(bz - az) > Math.abs(bx - ax) ? 0 : Math.PI / 2);
+      m.g.rotation.set(alongZ ? Math.PI / 2 : 0, 0, alongZ ? 0 : Math.PI / 2);
       m.g.scale.set(1, len, 1);
-      m.core.material.color.copy(BEAM_COLORS[c]).multiplyScalar(3.2).lerp(new THREE.Color(3.4, 3.4, 3.4), 0.2);
+      m.core.material.color.copy(BEAM_COLORS[c]).multiplyScalar(3.2).lerp(white, 0.22);
       m.halo.material.color.copy(BEAM_COLORS[c]);
       if (end) {
         const f = this._flare(nf++);
         f.visible = true;
         f.position.set(bx, BEAM_Y, bz);
         f.material.color.copy(BEAM_COLORS[c]);
-        f.material.opacity = end === 2 ? 0.95 : 0.7;
-        f.scale.setScalar(end === 2 ? 0.9 : 0.42);
+        f.material.opacity = end === 2 ? 0.95 : 0.65;
+        f.scale.setScalar(end === 2 ? 0.85 : 0.36);
       }
     });
     for (let i = beams.length; i < this.beamPool.length; i++) this.beamPool[i].g.visible = false;
@@ -743,15 +605,13 @@ export class Court {
   }
 
   _marker() {
-    // where you are, shown only in the survey view
     const g = new THREE.Group();
-    const mat = this.ownMat(new THREE.MeshBasicMaterial({ color: HDR(0xffffff, 1.6), transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+    const mat = this.keep(new THREE.MeshBasicMaterial({ color: HDR(0xffffff, 1.6), transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
     const cone = new THREE.Mesh(geo('mcone', () => new THREE.ConeGeometry(0.34, 0.9, 3).rotateX(-Math.PI / 2).scale(1, 0.2, 1)), mat);
     cone.position.y = 1.5;
     const ring = new THREE.Mesh(geo('mring', () => new THREE.RingGeometry(0.5, 0.58, 40).rotateX(-Math.PI / 2)), mat);
     ring.position.y = 1.5;
     g.add(cone, ring);
-    g.renderOrder = 20;
     cone.renderOrder = ring.renderOrder = 20;
     this.root.add(g);
     this.marker = { g, mat };
@@ -762,14 +622,16 @@ export class Court {
   sync(sim, snap = false) {
     const { P } = this;
     const ev = sim.ev;
+    const dim = new THREE.Color(0x4a3a2a);
+    const lit = HDR(0x7ef0c2, 2.2);
     this.gates.forEach((g, i) => {
       if (!g) return;
       g.target = ev.open[i] ? 1 : 0;
       if (snap) g.open = g.target;
-      g.pips.forEach((mats, k) => {
+      g.pipMats.forEach((mats, k) => {
         const [t, idx] = P.gates[i].src[k];
         const on = t === 'r' ? ev.lit[idx] : ev.pressed[idx];
-        mats.forEach((m) => m.color.copy(on ? HDR(0x7ef0c2, 2.2) : new THREE.Color(0x554433)));
+        mats.forEach((m) => m.color.copy(on ? lit : dim));
       });
     });
     this.receivers.forEach((r, i) => {
@@ -778,15 +640,16 @@ export class Court {
     });
     this.sockets.forEach((s, i) => {
       s.target = ev.pressed[i] ? 1 : 0;
-      if (snap) s.press = s.target;
+      if (snap) {
+        s.press = s.target;
+        if (s.disc) s.disc.position.y = -s.press * 0.034;
+      }
     });
-    // objects
     const st = sim.st;
     this.items.forEach((it, i) => {
       const where = st.at[i];
       const yawTarget = it.type === T_BLOCK ? 0 : st.rot[i] ? -Math.PI / 4 : Math.PI / 4;
       if (yawTarget !== it.yawTarget) {
-        // always turn the same way round, like a ratchet
         it.yawTarget = yawTarget;
         if (snap) it.yaw = yawTarget;
       }
@@ -799,8 +662,9 @@ export class Court {
         } else {
           this.root.attach(g);
           const s = P.sockets[where];
-          it.tween = { t: snap ? 1 : 0, dur: 0.26, p0: g.position.clone(), q0: g.quaternion.clone(), s0: g.scale.x, p1: new THREE.Vector3((s.x + 0.5) * CELL, this.sockets[where].top, (s.y + 0.5) * CELL), q1: new THREE.Quaternion(), s1: 1, arc: 0.22 };
+          it.tween = { t: snap ? 1 : 0, dur: 0.26, p0: g.position.clone(), q0: g.quaternion.clone(), s0: g.scale.x, p1: new THREE.Vector3((s.x + 0.5) * CELL, this.restY(where), (s.y + 0.5) * CELL), q1: new THREE.Quaternion(), s1: 1, arc: 0.22 };
         }
+        if (it.contact) it.contact.visible = where >= 0;
       }
     });
     this._drawBeams(ev.beams || []);
@@ -813,31 +677,31 @@ export class Court {
     const t = this.time;
     if (sim && sim.version !== this.syncedVersion) this.sync(sim);
     const k = (rate) => 1 - Math.exp(-rate * dt);
+    this.mats.tickWater(t);
 
     for (const g of this.gates) {
       if (!g) continue;
-      // open quickly, close with a little weight
       g.open += (g.target - g.open) * k(g.target > g.open ? 11 : 14);
       const e = g.open * g.open * (3 - 2 * g.open);
-      g.leaf.position.y = (WALL_H - 0.04) / 2 - e * (WALL_H + 0.12);
-      const lit = e;
-      g.lineMat.color.setRGB(0.2 + lit * 0.5, 0.16 + lit * 2.6, 0.12 + lit * 1.9);
-      g.glyphs.forEach((m, i) => {
+      g.leaf.position.y = g.restY - e * (WALL_H + 0.08);
+      g.leaf.visible = e < 0.995;
+      g.lineMat.color.setRGB(0.2 + e * 0.5, 0.16 + e * 2.6, 0.12 + e * 1.9);
+      g.glyphMats.forEach((m, i) => {
         if (i < 2) m.color.setRGB(1.5, 1.32, 1.0);
-        else m.color.setRGB(1.05 - lit * 0.55, 0.95 + lit * 1.5, 0.8 + lit * 1.0);
+        else m.color.setRGB(1.05 - e * 0.55, 0.95 + e * 1.5, 0.8 + e * 1.0);
       });
     }
     for (const r of this.receivers) {
       r.glow += (r.target - r.glow) * k(9);
       const pulse = 1 + Math.sin(t * 3.2) * 0.06 * r.glow;
-      r.orbMat.color.copy(r.color).multiplyScalar(0.16 + r.glow * 5.2 * pulse);
+      r.orbMat.color.copy(r.color).multiplyScalar(0.12 + r.glow * 5.4 * pulse);
       r.halo.material.opacity = r.glow * 0.55;
       r.glyphs.forEach((m) => m.color.setRGB(1.1 - r.glow * 0.6, 1.0 + r.glow * 1.5, 0.85 + r.glow * 1.0));
     }
     for (const s of this.sockets) {
-      if (!s.plate) continue;
+      if (!s.disc) continue;
       s.press += (s.target - s.press) * k(18);
-      s.plate.position.y = -s.press * 0.042;
+      s.disc.position.y = -s.press * 0.034;
       s.rimMat.color.setRGB(0.29 + s.press * 0.2, 0.23 + s.press * 2.4, 0.16 + s.press * 1.7);
       s.glyphs.forEach((m) => m.color.setRGB(1.1 - s.press * 0.6, 1.0 + s.press * 1.5, 0.85 + s.press * 1.0));
     }
@@ -853,19 +717,19 @@ export class Court {
         g.scale.setScalar(tw.s0 + (tw.s1 - tw.s0) * e);
         if (tw.t >= 1) it.tween = null;
       } else if (it.where < 0) {
-        // gentle life in the hand
         g.position.set(Math.sin(t * 1.3) * 0.012, Math.sin(t * 1.9) * 0.018, 0);
+      } else {
+        g.position.y = this.restY(it.where); // ride the plate as it settles
       }
       if (g.userData.pivot) {
         it.yaw += (it.yawTarget - it.yaw) * k(16);
         g.userData.pivot.rotation.y = it.yaw;
       }
     }
-    // beams ease in after each change
     if (this.beamFade < 1) {
       this.beamFade = Math.min(1, this.beamFade + dt * 7);
       for (const b of this.beamPool) {
-        b.halo.material.opacity = 0.18 * this.beamFade;
+        b.halo.material.opacity = 0.16 * this.beamFade;
         b.g.scale.x = b.g.scale.z = 0.2 + 0.8 * this.beamFade;
       }
     }
@@ -880,18 +744,16 @@ export class Court {
       r.rotation.y = t * (0.5 + i * 0.23);
       r.position.y = 1.2 + i * 0.14 + Math.sin(t * 1.1 + i) * 0.05;
     });
-    // target highlight
     const hl = this.highlight;
     const want = sim && sim.target && survey < 0.3 ? sim.target.socket : -1;
-    if (want >= 0 && want !== hl.socket) {
+    if (want >= 0) {
       hl.socket = want;
       const s = this.P.sockets[want];
-      hl.mesh.position.set((s.x + 0.5) * CELL, this.sockets[want].top + 0.004, (s.y + 0.5) * CELL);
+      hl.mesh.position.set((s.x + 0.5) * CELL, this.restY(want) + 0.014, (s.y + 0.5) * CELL);
     }
     hl.alpha += ((want >= 0 ? 1 : 0) - hl.alpha) * k(14);
     hl.mesh.material.opacity = hl.alpha * (0.55 + 0.3 * Math.sin(t * 5));
     hl.mesh.scale.setScalar(1 + (1 - hl.alpha) * 0.25);
-    // survey marker
     if (sim) {
       this.marker.g.position.set(sim.x, 0, sim.z);
       this.marker.g.rotation.y = sim.yaw;
@@ -900,16 +762,14 @@ export class Court {
     this.marker.g.visible = survey > 0.3;
   }
 
-  /** World position of the player's eyes for a sim position. */
   eye(sim, out, height = 1.64) {
     return out.set(sim.x + this.offX, FLOOR_Y + height, sim.z + this.offZ);
   }
 
   dispose() {
-    // objects still in the hand belong to this court too
     for (const it of this.items) it.group.removeFromParent();
     this.root.removeFromParent();
-    for (const o of this.own) o.dispose();
+    for (const o of this.own) o.dispose?.();
     this.own.length = 0;
   }
 }

@@ -13,9 +13,10 @@ import { makeRng } from '/shared/rng.js';
 import { meanLuma } from './assets.js';
 
 export const QUALITY = {
-  low: { dpr: 1, post: false, msaa: 0, shadow: 1024, props: 0, physicalGlass: false },
-  medium: { dpr: 1.5, post: true, msaa: 2, shadow: 2048, props: 0.6, physicalGlass: false },
-  high: { dpr: 2, post: true, msaa: 4, shadow: 4096, props: 1, physicalGlass: true },
+  // mirror: resolution of each real planar reflection (0 = sharp panorama reflection only)
+  low: { dpr: 1, post: false, msaa: 0, shadow: 1024, props: 0, mirror: 0 },
+  medium: { dpr: 1.5, post: true, msaa: 2, shadow: 2048, props: 0.6, mirror: 512 },
+  high: { dpr: 2, post: true, msaa: 4, shadow: 4096, props: 1, mirror: 1024 },
 };
 
 export const FLOOR_Y = 0.42; // top of the terrace above the landscape ground
@@ -41,6 +42,7 @@ export class Engine {
     this.handScene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.06, 1500);
     this.camera.rotation.order = 'YXZ';
+    this.camera.layers.enable(1); // layer 1: far scenery (plants, boulders), skipped by mirror reflections
     this.scene.add(this.camera);
     // objects in the player's hand are drawn in a second pass over a cleared depth buffer,
     // so they never poke through walls
@@ -123,6 +125,7 @@ export class Engine {
     sun.shadow.bias = -0.00025;
     sun.shadow.normalBias = 0.035;
     sun.shadow.radius = 3;
+    sun.shadow.camera.layers.enable(1);
     this.scene.add(sun, sun.target);
     this.sun = sun;
     const handSun = new THREE.DirectionalLight(tune.sunColor, tune.sunIntensity * 0.9);
@@ -248,6 +251,7 @@ export class Engine {
         per[i].forEach((mm, k) => mesh.setMatrixAt(k, mm));
         mesh.castShadow = castShadow;
         mesh.receiveShadow = true;
+        mesh.layers.set(1);
         mesh.frustumCulled = false;
         mesh.userData.matrices = per[i];
         this.scene.add(mesh);

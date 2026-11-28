@@ -1,3 +1,4 @@
 server/vault.bin binary
 *.hdr binary
 *.bin binary
+*.tar.gz binary
