@@ -4,7 +4,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const [dir, query = 'q=medium'] = process.argv.slice(2);
 const port = process.env.PORT || 3100;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: Number(process.env.DSF || 1) });
 page.on('console', (m) => { const t = m.text(); if (m.type() === 'error' && !t.includes('GPU stall')) console.log('[error]', t.slice(0, 300)); });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.goto(`http://localhost:${port}/?${query}`);

@@ -114,7 +114,7 @@ function court2() {
     title: 'Weight and reach',
     steps: [
       { text: 'A pressure plate holds its gate open while something rests on it. Step onto the plate and watch the gate.', done: (s) => s.everOnPlate || s.sim.st.at[0] === plateA, focus: plateA },
-      { text: 'Your own weight only works while you stand there. Put the block on the plate instead.', done: (s) => s.sim.st.at[0] === plateA, focus: plateA },
+      { text: 'Your own weight only works while you stand there (though you can still reach things from a plate). Put the block on the plate instead.', done: (s) => s.sim.st.at[0] === plateA, focus: plateA },
       { text: 'Walk through the gate.', done: (s) => s.sim.st.cell % 7 >= 3 },
       { text: 'The next gate needs weight too, and there is only one block. You can reach through an open doorway: stand just past the gate, face back, and take the block with {interact}.', done: (s) => s.sim.st.carried === 0 && s.sim.st.cell % 7 >= 3, focus: plateA },
       { text: 'The gate shut behind you, but you kept the block. Put it on the second plate.', done: (s) => s.sim.st.at[0] === plateC, focus: plateC },

@@ -68,7 +68,7 @@ The courts are not designed by hand and are not in the repository in readable fo
 - `npm run forge` generates a **vault**: several courts for each of the 24 stations, written compressed to `server/vault.bin`. The shipped vault was forged from a random seed that was never printed or stored.
 - When the host presses Begin, the server deals one court per station using cryptographic randomness, then mirrors or rotates it and shuffles its beam colours. Courts already dealt are remembered (`server/state.json`) and not reused until a station's pool runs out.
 - A browser is only ever sent the court its player is standing in. The next one is sent after the server has checked the solve.
-- Want courts that not even this repository has seen? Run `npm run forge` yourself before the tournament (about 20 minutes on four cores; `npm run forge -- --per 6` is quicker).
+- Want courts that not even this repository has seen? Run `npm run forge` yourself before the tournament (about 18 minutes on four cores; `npm run forge -- --per 6` is quicker).
 
 ## How the courts were tested
 
@@ -77,13 +77,15 @@ Every court in the vault passes three machine checks, and the difficulty ladder 
 1. **Exhaustive solver** (`shared/solver.js`). Breadth-first search over every reachable state proves the court solvable and finds a shortest solution.
 2. **Autopilot in the real movement simulation** (`shared/bot.js`). A bot walks that solution with the same collision, targeting and two buttons a player has. A court is only kept if the bot physically finishes it.
 3. **Server replay** (`shared/logic.js#replay`). The bot's action log must be accepted by the same validator the server uses on players' solves.
-4. **Blind agent playtests.** Three independent agents played 24 courts across the ladder through a text harness (`tools/play-cli.js`) with no access to the solver or the source. They solved 21 of 24; their difficulty ratings rose with station number and correlate with the solver's difficulty score at r = 0.9. Their feedback changed the design: long "shuffle" solutions are now capped, every mid and late station must involve light, and the game detects dead ends.
-5. **End-to-end in real browsers** (`tools/e2e.mjs`). Two headless Chromium players run a whole match: lobby, training, synchronised start, solves, notifications, time-up, tie, playoff, results, rematch.
+4. **Blind agent playtests**, two rounds, through a text harness (`tools/play-cli.js`) with no access to the solver or the source.
+   - *Calibration* (development vault, since discarded): three agents, 24 courts, 21 solved. Their ratings fitted the difficulty model, and their complaints changed the design: long "shuffle" solutions are now capped, mid and late stations must mix light and weight, and the game detects dead ends.
+   - *Validation* (the shipped vault): three fresh agents, one court from each of the 24 stations, 23 solved. Rated difficulty rises with station number at r = 0.95 (rank correlation 0.96), from 1/10 at station 1 to 8 or 9 at the top. Individual courts in the last six stations vary by a point or two either way.
+5. **End-to-end in real browsers** (`tools/e2e.mjs`). Two headless Chromium players run a whole match against the shipped vault: lobby, training (walked by the autopilot inside the real client), synchronised start, solves, rival notifications, a mid-match page reload, time-up, tie, playoff, results, rematch.
 
 ```bash
-npm test                      # rules, solver/symmetry invariants, bot + replay, full match incl. playoff
-PORT=3100 ROUND_MS=100000 COUNTDOWN_MS=3000 npm start &
-PORT=3100 node tools/e2e.mjs  # needs Playwright + Chromium available
+npm test                      # rules, solver/symmetry invariants, bot + replay, full match incl. playoff, host handover
+PORT=3100 ROUND_MS=150000 COUNTDOWN_MS=3000 npm start &
+PORT=3100 npm run e2e          # needs Playwright + Chromium available
 ```
 
 **Integrity note.** The server verifies that a reported solve is a legal sequence of moves that reaches the exit, and flags it in the results if not. It cannot prove a human found it: a browser game can be scripted by a determined player. For anything beyond a friendly tournament, have players share a room or a screen.

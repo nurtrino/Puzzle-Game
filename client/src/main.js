@@ -72,6 +72,7 @@ const app = {
   timeUp: false,
   counting: false,
   swapping: false,
+  told: new Set(), // one-time hints already shown this match
   pendingLevel: null,
 };
 window.__heliograph = { app, play, net, engine, ui, input, settings };
@@ -225,6 +226,17 @@ async function onLevel(m) {
   ui.showHud(true, kind);
   if (kind === 'main') ui.setStation(`${m.i + 1}`);
   else ui.setStation('1 court');
+  // things the training courts did not show get one line the first time they appear
+  if (kind === 'main' && m.i === 0) app.told = new Set();
+  const tell = (key, html) => {
+    if (app.told.has(key)) return;
+    app.told.add(key);
+    ui.toast(html, 10000);
+  };
+  const L = m.level;
+  if (L.items.some((it) => it.t === 2)) tell('splitter', '<b>New object: the splitter.</b> A beam passes straight through it and a copy is sent sideways.');
+  if (new Set(L.emitters.map((e) => e.c)).size > 1) tell('colour', '<b>Colours matter.</b> A receiver only accepts light of its own colour.');
+  if (L.gates.some((g) => g.src.length > 1)) tell('both', '<b>Two lamps on a gate</b> mean it needs both of its triggers at once.');
   // playable immediately unless a countdown is still running (the frame loop releases it then)
   if (net.serverNow() >= app.goAt && !app.timeUp) play.active = true;
 }
